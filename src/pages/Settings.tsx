@@ -301,7 +301,7 @@ export default function Settings() {
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         {/* Feature Flags & Care Radar Thresholds */}
-        <Card>
+        <Card data-tour="admin-settings-flags">
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
               <Sliders className="w-5 h-5 text-accent" />

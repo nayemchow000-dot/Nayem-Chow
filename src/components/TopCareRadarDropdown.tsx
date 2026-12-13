@@ -27,6 +27,7 @@ export default function TopCareRadarDropdown() {
     <div ref={containerRef} className="relative">
       <button
         type="button"
+        data-tour="care-radar-bell"
         onClick={() => setOpen((p) => !p)}
         className={`relative px-2.5 py-1.5 rounded-full border text-xs font-medium flex items-center gap-1.5 transition-all ${
           stats.urgent > 0

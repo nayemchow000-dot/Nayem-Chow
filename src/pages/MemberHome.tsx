@@ -245,51 +245,51 @@ export default function MemberHome() {
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-8">
-      {/* Greeting & Dhaka Date Banner */}
-      <div className="glass rounded-[24px] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="eyebrow text-accent mb-1">MEMBER HOME · DAWAH CONTROL CENTER</div>
-          <h1 className="text-2xl sm:text-3xl font-serif italic text-text">
-            আসসালামু আলাইকুম, {contact?.name || user?.username}
-          </h1>
-          <p className="text-xs sm:text-sm text-muted mt-1">
-            {overview?.displayDateBn || 'বাংলাদেশ সময় (Asia/Dhaka)'} · আপনার দৈনিক আমল, দাওয়াহ ও সময়ের সারসংক্ষেপ
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="glass-2 px-3.5 py-2 rounded-2xl flex items-center gap-2 text-xs">
-            <Flame className="w-4 h-4 text-soon" />
-            <span className="text-muted">স্ট্রিক:</span>
-            <span className="font-mono font-bold text-text tabular-nums">
-              {toBanglaDigits(overview?.streak || 0)} দিন
-            </span>
+      <div data-tour="member-home-overview" className="space-y-6">
+        {/* Greeting & Dhaka Date Banner */}
+        <div className="glass rounded-[24px] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <div className="eyebrow text-accent mb-1">MEMBER HOME · DAWAH CONTROL CENTER</div>
+            <h1 className="text-2xl sm:text-3xl font-serif italic text-text">
+              আসসালামু আলাইকুম, {contact?.name || user?.username}
+            </h1>
+            <p className="text-xs sm:text-sm text-muted mt-1">
+              {overview?.displayDateBn || 'বাংলাদেশ সময় (Asia/Dhaka)'} · আপনার দৈনিক আমল, দাওয়াহ ও সময়ের সারসংক্ষেপ
+            </p>
           </div>
-          <Link
-            to="/my-track?voice=1"
-            className="min-h-[40px] px-4 py-2 rounded-xl forest-btn-primary text-xs flex items-center gap-1.5"
-          >
-            <Mic className="w-3.5 h-3.5" />
-            <span>AI ভয়েস ট্র্যাক</span>
-          </Link>
-        </div>
-      </div>
 
-      {toast && (
-        <div className="p-3.5 rounded-2xl bg-accent/18 border border-accent/40 text-accent-strong text-xs flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-accent shrink-0" />
-          <span>{toast}</span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="glass-2 px-3.5 py-2 rounded-2xl flex items-center gap-2 text-xs">
+              <Flame className="w-4 h-4 text-soon" />
+              <span className="text-muted">স্ট্রিক:</span>
+              <span className="font-mono font-bold text-text tabular-nums">
+                {toBanglaDigits(overview?.streak || 0)} দিন
+              </span>
+            </div>
+            <Link
+              to="/my-track?voice=1"
+              className="min-h-[40px] px-4 py-2 rounded-xl forest-btn-primary text-xs flex items-center gap-1.5"
+            >
+              <Mic className="w-3.5 h-3.5" />
+              <span>AI ভয়েস ট্র্যাক</span>
+            </Link>
+          </div>
         </div>
-      )}
 
-      {loading && !overview ? (
-        <div className="glass rounded-[22px] p-12 text-center text-xs text-muted flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-accent" />
-          <span>ড্যাশবোর্ড লোড হচ্ছে...</span>
-        </div>
-      ) : (
-        <>
-          {/* A. Today's Overview 4 KPI Cards */}
+        {toast && (
+          <div className="p-3.5 rounded-2xl bg-accent/18 border border-accent/40 text-accent-strong text-xs flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-accent shrink-0" />
+            <span>{toast}</span>
+          </div>
+        )}
+
+        {loading && !overview ? (
+          <div className="glass rounded-[22px] p-12 text-center text-xs text-muted flex items-center justify-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin text-accent" />
+            <span>ড্যাশবোর্ড লোড হচ্ছে...</span>
+          </div>
+        ) : (
+          /* A. Today's Overview 4 KPI Cards */
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div className="glass rounded-[20px] p-4 flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between gap-1 text-xs text-muted">
@@ -361,7 +361,11 @@ export default function MemberHome() {
               </div>
             </div>
           </div>
+        )}
+      </div>
 
+      {!(loading && !overview) && (
+        <>
           {/* Screen Time vs Productive Time Comparison */}
           <ScreenTimeComparisonCard
             todayScreenMinutes={overview?.todayScreenTime?.minutes ?? null}
@@ -376,7 +380,7 @@ export default function MemberHome() {
           {/* B. Quick My Dawah Track (with Time Chips) + Sidebar Summary */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Quick Interactive Checklist */}
-            <Card className="lg:col-span-7">
+            <Card data-tour="member-quick-track" className="lg:col-span-7">
               <CardHeader className="border-b border-line-1 pb-3.5 flex flex-row items-center justify-between gap-2">
                 <div>
                   <CardTitle className="text-base">আজকের My Dawah Track (দ্রুত আপডেট)</CardTitle>
@@ -460,7 +464,7 @@ export default function MemberHome() {
             </Card>
 
             {/* Right Column: Profile + Assigned Worker + Monitoring Control + Reports */}
-            <div className="lg:col-span-5 space-y-5">
+            <div data-tour="member-right-panel" className="lg:col-span-5 space-y-5">
               {/* E. My Profile & Assigned Dawah Worker */}
               <Card>
                 <CardHeader className="border-b border-line-1 pb-3 flex flex-row items-center justify-between">

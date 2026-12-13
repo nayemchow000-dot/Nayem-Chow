@@ -492,7 +492,7 @@ export default function ContactProfile() {
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={(val) => setSearchParams({ tab: val })} className="w-full">
-        <TabsList className="mb-6 flex-wrap h-auto gap-1">
+        <TabsList data-tour="contact-profile-tabs" className="mb-6 flex-wrap h-auto gap-1">
           <TabsTrigger value="overview">Overview & Follow-ups</TabsTrigger>
           {isCoordinator && <TabsTrigger value="self-report">Self Report</TabsTrigger>}
           {isCoordinator && <TabsTrigger value="admin-obs">Admin Observation</TabsTrigger>}

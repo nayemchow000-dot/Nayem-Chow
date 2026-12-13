@@ -176,7 +176,7 @@ export default function AdminAccounts() {
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
       {/* Header & Stats */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div data-tour="admin-accounts-header" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <span className="eyebrow">ACCOUNT GOVERNANCE</span>
           <h1 className="text-2xl sm:text-3xl font-serif italic text-text flex items-center gap-2.5 mt-1">

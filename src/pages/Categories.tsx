@@ -212,7 +212,7 @@ export default function Categories() {
       <div className="flex flex-col lg:flex-row gap-6 flex-1 min-h-0">
 
         {/* LEFT PANEL: Category List */}
-        <div className="w-full lg:w-80 flex flex-col gap-4 glass rounded-[22px] p-4 shrink-0">
+        <div data-tour="categories-workspace" className="w-full lg:w-80 flex flex-col gap-4 glass rounded-[22px] p-4 shrink-0">
           <div className="relative">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted" />
             <Input

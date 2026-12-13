@@ -67,7 +67,7 @@ export default function Monitoring() {
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print">
+      <div data-tour="monitoring-overview" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print">
         <div>
           <div className="eyebrow text-accent mb-1">CONSENT-BASED MONITORING</div>
           <h1 className="text-2xl sm:text-3xl font-serif italic text-text flex items-center gap-2.5">

@@ -129,7 +129,11 @@ export default function DawahChatbot() {
   return (
     <div className="fixed bottom-5 right-5 z-40">
       {isOpen ? (
-        <div className="w-[calc(100vw-2rem)] sm:w-96 h-[520px] max-h-[80vh] glass-modal rounded-[22px] flex flex-col overflow-hidden">
+        <div
+          role="dialog"
+          aria-label="দাওয়াহ AI সহায়ক"
+          className="w-[calc(100vw-2rem)] sm:w-96 h-[520px] max-h-[80vh] glass-modal rounded-[22px] flex flex-col overflow-hidden"
+        >
           {/* Header */}
           <div className="px-4 py-3.5 border-b border-line-1 bg-surface-2 flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -242,6 +246,7 @@ export default function DawahChatbot() {
       ) : (
         <button
           type="button"
+          data-tour="floating-chatbot-btn"
           onClick={() => setIsOpen(true)}
           className="h-12 px-5 rounded-full forest-btn-primary flex items-center gap-2 text-xs sm:text-sm font-semibold transition-transform hover:-translate-y-0.5"
         >

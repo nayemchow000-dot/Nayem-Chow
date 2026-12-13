@@ -11,12 +11,15 @@ import { ThemeSwitcher, FirstLoginThemePrompt } from './components/ThemeSwitcher
 import {
   LayoutDashboard, Users, Settings, Activity, CalendarHeart,
   Tags, Menu, X, ShieldCheck, LogOut, Globe, User,
-  Sparkles, CheckSquare, Eye, Loader2, Home, Clock, BarChart3
+  Sparkles, CheckSquare, Eye, Loader2, Home, Clock, BarChart3, HelpCircle
 } from 'lucide-react';
 import { cn } from './lib/utils';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { CareRadarProvider } from './contexts/CareRadarContext';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
+import { TourProvider, useTour } from './tour/TourProvider';
+import TourPrompt from './tour/TourPrompt';
+import TourOverlay from './tour/TourOverlay';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Contacts = lazy(() => import('./pages/Contacts'));
@@ -73,6 +76,22 @@ function ForestBackdrop() {
         />
       </svg>
     </div>
+  );
+}
+
+function HeaderTourButton() {
+  const { startTour } = useTour();
+  return (
+    <button
+      type="button"
+      onClick={() => startTour()}
+      title="অ্যাপ গাইড — ইন্টারেক্টিভ ওয়াকথ্রু"
+      aria-label="অ্যাপ গাইড"
+      className="min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-full glass-2 hover:border-accent/45 text-xs font-medium text-accent-strong flex items-center gap-1.5 transition-all shrink-0 cursor-pointer"
+    >
+      <HelpCircle className="w-3.5 h-3.5 text-accent shrink-0" />
+      <span className="hidden sm:inline whitespace-nowrap">অ্যাপ গাইড</span>
+    </button>
   );
 }
 
@@ -202,7 +221,7 @@ function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) 
         )}
 
         {/* Navigation Links */}
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto mt-1">
+        <nav data-tour="sidebar-nav" className="flex-1 p-3 space-y-1 overflow-y-auto mt-1">
           {links.map((link) => {
             const Icon = link.icon;
             const isActive =
@@ -303,6 +322,7 @@ function ProtectedLayout() {
 
   return (
     <CareRadarProvider>
+      <TourProvider onSetMobileMenuOpen={setIsMobileMenuOpen}>
       <div className="min-h-screen flex flex-col text-text font-sans relative">
         <ForestBackdrop />
 
@@ -330,7 +350,8 @@ function ProtectedLayout() {
                 <div className="flex-1 flex items-center justify-end lg:justify-between gap-3 min-w-0">
                   <GlobalSearchBar />
 
-                  <div className="flex items-center gap-2 shrink-0 text-xs">
+                  <div data-tour="header-tools" className="flex items-center gap-2 shrink-0 text-xs">
+                    <HeaderTourButton />
                     <ThemeSwitcher />
                     {isCoordinator && <TopCareRadarDropdown />}
 
@@ -395,6 +416,7 @@ function ProtectedLayout() {
         {/* Fixed Compact Mobile Bottom Navigation for Member Role (<= 60px height) */}
         {!isCoordinator && (
           <nav
+            data-tour="mobile-bottom-nav"
             aria-label="Member mobile navigation"
             className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-[58px] bg-bg/92 backdrop-blur-xl border-t border-line-1 px-1.5 flex items-center justify-around no-print"
           >
@@ -432,7 +454,10 @@ function ProtectedLayout() {
         <CarePlanDrawer />
         <VoiceCommandCenter />
         <DawahChatbot />
+        <TourPrompt />
+        <TourOverlay />
       </div>
+      </TourProvider>
     </CareRadarProvider>
   );
 }

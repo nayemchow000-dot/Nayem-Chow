@@ -274,7 +274,7 @@ export default function Contacts() {
 
       <Card className="overflow-hidden">
         <CardContent className="p-0">
-          <div className="p-4 border-b border-line-1 flex gap-4 bg-surface-1 flex-col sm:flex-row">
+          <div data-tour="contacts-toolbar" className="p-4 border-b border-line-1 flex gap-4 bg-surface-1 flex-col sm:flex-row">
             <div className="relative flex-1 max-w-md">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted" />
               <Input

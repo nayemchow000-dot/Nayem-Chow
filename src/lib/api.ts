@@ -1,3 +1,5 @@
+import { interceptTourDemoMutation } from '../tour/demoInterceptor';
+
 // Helper to perform authenticated API calls with token from localStorage
 export function getAuthHeaders(customHeaders: Record<string, string> = {}): Record<string, string> {
   const token = typeof window !== 'undefined' ? localStorage.getItem('kotbari_auth_token') : null;
@@ -21,9 +23,14 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
   }
   newInit.headers = headers;
 
-  const res = await fetch(input, newInit);
-
   const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+  const method = (newInit.method || 'GET').toUpperCase();
+  const demoResponse = await interceptTourDemoMutation(urlStr, method, newInit);
+  if (demoResponse) {
+    return demoResponse;
+  }
+
+  const res = await fetch(input, newInit);
   const contentType = res.headers.get('content-type') || '';
 
   if (urlStr.startsWith('/api') && contentType.includes('text/html')) {

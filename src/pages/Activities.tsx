@@ -180,7 +180,7 @@ export default function Activities() {
       </div>
 
       <Tabs defaultValue="sectors" className="w-full">
-        <TabsList className="mb-4">
+        <TabsList data-tour="activities-tabs" className="mb-4">
           <TabsTrigger value="sectors" className="gap-2"><Target className="w-4 h-4" /> My Dawah Priority</TabsTrigger>
           <TabsTrigger value="logs" className="gap-2"><CheckSquare className="w-4 h-4" /> Activity Logs</TabsTrigger>
         </TabsList>

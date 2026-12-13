@@ -189,7 +189,7 @@ export default function Dashboard() {
         className="space-y-8 relative z-10"
       >
         {/* Top Hero Split */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div data-tour="coord-dashboard-hero" className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Left Greeting & Focus Card */}
           <div className="lg:col-span-8 glass rounded-[24px] p-6 sm:p-8 relative overflow-hidden">
             <div className="absolute -bottom-16 -right-12 w-72 h-72 rounded-full bg-soon/15 blur-[80px] pointer-events-none" aria-hidden="true" />

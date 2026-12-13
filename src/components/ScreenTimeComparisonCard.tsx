@@ -63,7 +63,7 @@ export default function ScreenTimeComparisonCard({
   const prodWidthPct = Math.min(100, Math.round((todayProductiveMinutes / maxBar) * 100));
 
   return (
-    <div className="glass rounded-[22px] p-5 sm:p-6 space-y-5">
+    <div data-tour="screen-time-comparison" className="glass rounded-[22px] p-5 sm:p-6 space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <div className="eyebrow text-accent mb-1">TIME COMPARISON</div>

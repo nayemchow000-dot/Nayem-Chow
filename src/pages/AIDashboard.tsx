@@ -100,7 +100,7 @@ export default function AIDashboard() {
   return (
     <div className="space-y-6 pb-12">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div data-tour="ai-center-header" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <span className="eyebrow">AI COMMAND CENTER</span>
           <h1 className="text-2xl sm:text-3xl font-serif italic tracking-tight text-text mt-1">

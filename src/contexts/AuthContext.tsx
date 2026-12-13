@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { MemberAccount, Contact, MemberPermissions, PortalSettings } from '../types';
 import { apiFetch } from '../lib/api';
+import { clearTourPromptSessionFlags } from '../tour/TourProvider';
+import { setTourDemoState } from '../tour/demoInterceptor';
 
 const DEFAULT_FLAGS: PortalSettings = {
   featureMyDawahTrack: true,
@@ -140,6 +142,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = () => {
+    clearTourPromptSessionFlags();
+    setTourDemoState(false, false);
     localStorage.removeItem('kotbari_auth_token');
     document.cookie = 'kotbari_token=; path=/; max-age=0';
     setToken(null);

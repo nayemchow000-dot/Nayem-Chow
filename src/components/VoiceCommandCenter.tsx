@@ -28,6 +28,7 @@ import {
   saveVoicePreferences,
 } from '../lib/voicePrefs';
 import { toBanglaDigits } from '../lib/dhakaTime';
+import { isTourDemoActive } from '../tour/demoInterceptor';
 
 interface MemberCandidate {
   id: string;
@@ -316,6 +317,7 @@ export default function VoiceCommandCenter() {
   });
 
   scheduleNextContinuousListenRef.current = () => {
+    if (isTourDemoActive()) return;
     if (isOpenRef.current && continuousRef.current && !recorder.isRecording && !recorder.isTranscribing) {
       setTimeout(() => {
         if (isOpenRef.current && continuousRef.current) {
@@ -333,6 +335,14 @@ export default function VoiceCommandCenter() {
         if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
           window.speechSynthesis.cancel();
         }
+        if (isTourDemoActive()) {
+          setIsOpen(true);
+          const sample = isCoordinator
+            ? 'কেয়ার রাডার দেখাও'
+            : 'আজ তিলাওয়াত করেছি ও ফজর জামাতে পড়েছি';
+          setEditableTranscript((prev) => prev || sample);
+          return;
+        }
         if (!isOpenRef.current) {
           setIsOpen(true);
           setTimeout(() => {
@@ -347,7 +357,7 @@ export default function VoiceCommandCenter() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [recorder]);
+  }, [recorder, isCoordinator]);
 
   // Stop speech & recording when panel closes
   const handleClosePanel = () => {
@@ -364,6 +374,18 @@ export default function VoiceCommandCenter() {
     recorder.clearError();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
+    }
+    if (isTourDemoActive()) {
+      const sample = isCoordinator
+        ? 'কেয়ার রাডার দেখাও'
+        : 'আজ তিলাওয়াত করেছি ও ফজর জামাতে পড়েছি';
+      if (!isOpen) {
+        setIsOpen(true);
+        setEditableTranscript((prev) => prev || sample);
+        return;
+      }
+      await runVoiceTextCommand(editableTranscript.trim() || sample);
+      return;
     }
     if (!isOpen) {
       setIsOpen(true);
@@ -465,6 +487,7 @@ export default function VoiceCommandCenter() {
       <div className="fixed bottom-[70px] left-4 lg:bottom-5 lg:left-[288px] z-40 no-print flex items-center gap-2">
         <button
           type="button"
+          data-tour="floating-voice-btn"
           onClick={handleToggleMic}
           title="ভয়েস কমান্ড সেন্টার (Ctrl/⌘ + Shift + V)"
           aria-label="ভয়েস কমান্ড সেন্টার"

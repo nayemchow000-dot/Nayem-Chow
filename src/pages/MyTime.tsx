@@ -511,7 +511,7 @@ export default function MyTime() {
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div data-tour="my-time-header" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="eyebrow text-accent mb-1">MY TIME · SCREEN & PRODUCTIVE</div>
           <h1 className="text-2xl sm:text-3xl font-serif italic text-text">

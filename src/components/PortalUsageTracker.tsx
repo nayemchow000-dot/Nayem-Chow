@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { apiFetch } from '../lib/api';
 import { getDhakaDateStr } from '../lib/dhakaTime';
+import { isTourDemoActive } from '../tour/demoInterceptor';
 
 export const IN_APP_IDLE_LIMIT_MS = 2 * 60 * 1000; // 2 minutes
 export const IN_APP_HEARTBEAT_INTERVAL_MS = 30 * 1000; // 30 seconds
@@ -42,6 +43,7 @@ export default function PortalUsageTracker() {
     }
 
     const flushHeartbeat = (useKeepalive = false) => {
+      if (isTourDemoActive()) return;
       const delta = Math.min(120, Math.round(pendingSecondsRef.current));
       if (delta < 3) return;
       pendingSecondsRef.current = 0;
@@ -74,6 +76,7 @@ export default function PortalUsageTracker() {
 
     // 1-second lightweight accumulator guarded by Page Visibility + 2-minute idle check
     const tickTimer = window.setInterval(() => {
+      if (isTourDemoActive()) return;
       if (
         shouldCountUsageTick({
           visibilityState: document.visibilityState,
@@ -86,7 +89,7 @@ export default function PortalUsageTracker() {
     }, 1000);
 
     const flushTimer = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && pendingSecondsRef.current >= 5) {
+      if (!isTourDemoActive() && document.visibilityState === 'visible' && pendingSecondsRef.current >= 5) {
         flushHeartbeat(false);
       }
     }, IN_APP_HEARTBEAT_INTERVAL_MS);

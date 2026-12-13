@@ -377,7 +377,7 @@ export default function MemberDashboard() {
         </div>
 
         {/* Today's Salah Tracker */}
-        <div className="glass rounded-[22px] p-6 flex flex-col justify-between">
+        <div data-tour="member-salah-card" className="glass rounded-[22px] p-6 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">

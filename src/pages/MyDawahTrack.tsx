@@ -35,6 +35,7 @@ import {
 import { apiFetch } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useThemePalette } from '../contexts/ThemeContext';
+import { isTourDemoActive, emitTourPracticeAction } from '../tour/demoInterceptor';
 import {
   TrackerItem,
   MemberDailyReport,
@@ -487,7 +488,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex flex-wrap gap-1.5 glass-2 p-1.5 rounded-2xl no-print">
+      <div data-tour="track-tabs" className="flex flex-wrap gap-1.5 glass-2 p-1.5 rounded-2xl no-print">
         {(
           [
             { key: 'today', label: 'Today (আজ)', icon: CheckCircle2 },
@@ -505,7 +506,12 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
             <button
               key={tab.key}
               type="button"
-              onClick={() => setActiveTab(tab.key)}
+              onClick={() => {
+                setActiveTab(tab.key);
+                if (isTourDemoActive()) {
+                  emitTourPracticeAction('track-tab-click');
+                }
+              }}
               className={`px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-all ${
                 active
                   ? 'forest-btn-primary'
@@ -523,7 +529,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
       {/* TAB 1: TODAY / YESTERDAY CHECKLIST */}
       {/* ========================================== */}
       {activeTab === 'today' && (
-        <div className="space-y-5">
+        <div data-tour="track-today-section" className="space-y-5">
           {/* Active Reminder Due Banner */}
           {dueReminder && (
             <div className="p-4 rounded-2xl glass-hot flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -831,7 +837,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
       {/* TAB 2 & 3: WEEKLY / MONTHLY & PRINTABLE PDF */}
       {/* ========================================== */}
       {(activeTab === 'weekly' || activeTab === 'monthly') && (
-        <div className="space-y-5">
+        <div data-tour="track-reports-view" className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3 no-print">
             <div>
               <h2 className="text-lg font-semibold text-text">
@@ -1221,7 +1227,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
       {/* TAB 7: PRIVACY & MONITORING CONSENT */}
       {/* ========================================== */}
       {activeTab === 'privacy' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div data-tour="privacy-consent-card" className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-7 space-y-4">
             <Card>
               <CardHeader className="border-b border-line-1 pb-4">
