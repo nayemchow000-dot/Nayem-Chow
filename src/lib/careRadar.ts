@@ -9,6 +9,7 @@ import {
   memberAssignments,
   memberSharingSettings,
   memberDailyReports,
+  memberScreenTimeRecords,
   careTasks,
   careSnapshots,
   brandingSettings,
@@ -33,6 +34,7 @@ export interface CareThresholds {
   noContactSoonDays: number;
   noContactUrgentDays: number;
   stalledStageDays: number;
+  careScreenTimeSignalEnabled: boolean;
 }
 
 export async function getCareThresholds(): Promise<CareThresholds> {
@@ -43,12 +45,21 @@ export async function getCareThresholds(): Promise<CareThresholds> {
         noContactSoonDays: rows[0].careNoContactSoonDays ?? 7,
         noContactUrgentDays: rows[0].careNoContactUrgentDays ?? 14,
         stalledStageDays: rows[0].careStalledStageDays ?? 30,
+        careScreenTimeSignalEnabled:
+          process.env.FEATURE_CARE_SCREEN_TIME_SIGNAL === 'true'
+            ? true
+            : Boolean(rows[0].featureCareScreenTimeSignal),
       };
     }
   } catch {
     // fallback
   }
-  return { noContactSoonDays: 7, noContactUrgentDays: 14, stalledStageDays: 30 };
+  return {
+    noContactSoonDays: 7,
+    noContactUrgentDays: 14,
+    stalledStageDays: 30,
+    careScreenTimeSignalEnabled: process.env.FEATURE_CARE_SCREEN_TIME_SIGNAL === 'true',
+  };
 }
 
 function daysBetween(fromDate: Date | string | null | undefined, toDate: Date): number {
@@ -126,8 +137,13 @@ export async function recomputeCareForContact(
   const maxExistingCycle = existingTasks.reduce((max, t) => Math.max(max, t.cycleNo || 1), 0);
   const currentCycleNo = Math.max(options?.minCycleNo ?? 1, maxExistingCycle || 1);
 
-  // Check strict sharing consent BEFORE ever touching member_daily_reports
-  let sharing: { monitoringEnabled: boolean; shareDailyAmal: boolean; shareWeeklySummary: boolean } | null = null;
+  // Check strict sharing consent BEFORE ever touching member_daily_reports or member_screen_time_records
+  let sharing: {
+    monitoringEnabled: boolean;
+    shareDailyAmal: boolean;
+    shareWeeklySummary: boolean;
+    shareScreenTime: boolean;
+  } | null = null;
   let linkedAccountId: string | null = null;
   if (linkedAccounts.length > 0) {
     linkedAccountId = linkedAccounts[0].id;
@@ -140,6 +156,7 @@ export async function recomputeCareForContact(
         monitoringEnabled: shareRows[0].monitoringEnabled,
         shareDailyAmal: shareRows[0].shareDailyAmal,
         shareWeeklySummary: shareRows[0].shareWeeklySummary,
+        shareScreenTime: shareRows[0].shareScreenTime,
       };
     }
   }
@@ -310,6 +327,39 @@ export async function recomputeCareForContact(
             channel: 'visit',
             dueDays: 4,
           });
+        }
+      }
+    }
+
+    // Optional Care Radar Signal: Noticeable jump in consented screen time (default OFF)
+    if (thresholds.careScreenTimeSignalEnabled && sharing.shareScreenTime) {
+      const scrRows = await db
+        .select()
+        .from(memberScreenTimeRecords)
+        .where(eq(memberScreenTimeRecords.memberAccountId, linkedAccountId))
+        .orderBy(desc(memberScreenTimeRecords.recordDate))
+        .limit(10);
+
+      const yesterdayStr = getDhakaDateStr(-1, now);
+      const latest = scrRows[0];
+      if (latest && latest.recordDate >= yesterdayStr) {
+        const baselineRows = scrRows.slice(1).filter((r) => (Number(r.minutes) || 0) > 0);
+        const latestMins = Number(latest.minutes) || 0;
+        if (baselineRows.length >= 2) {
+          const avgBaseline = Math.round(
+            baselineRows.reduce((s, r) => s + (Number(r.minutes) || 0), 0) / baselineRows.length
+          );
+          if (latestMins >= 180 && avgBaseline > 0 && latestMins >= Math.round(avgBaseline * 1.5)) {
+            signals.push({
+              key: 'high_screen_time',
+              urgency: 'ok',
+              title: 'দৈনিক স্ক্রিন টাইমে উল্লেখযোগ্য বৃদ্ধি দেখা যাচ্ছে',
+              reason: `সদস্যের সম্মতিতে শেয়ারকৃত স্ক্রিন টাইম (${latestMins} মি.) পূর্বের গড়ের (${avgBaseline} মি.) তুলনায় বেশি।`,
+              suggestedAction: `${contact.name}-এর কোনো ব্যস্ততা বা বাড়তি চাপ চলছে কি না আন্তরিক ও অ-বিচারমূলকভাবে খোঁজ নিন।`,
+              channel: 'whatsapp',
+              dueDays: 4,
+            });
+          }
         }
       }
     }

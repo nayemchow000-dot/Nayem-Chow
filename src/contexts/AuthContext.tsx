@@ -5,6 +5,7 @@ import { apiFetch } from '../lib/api';
 const DEFAULT_FLAGS: PortalSettings = {
   featureMyDawahTrack: true,
   featureCareRadar: true,
+  featureCareScreenTimeSignal: false,
   careNoContactSoonDays: 7,
   careNoContactUrgentDays: 14,
   careStalledStageDays: 30,

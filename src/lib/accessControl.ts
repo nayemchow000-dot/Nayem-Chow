@@ -13,6 +13,7 @@ import {
 import { eq, desc } from 'drizzle-orm';
 import { parseToken } from './auth';
 import { getDhakaDateStr, computeProductiveMinutes } from './dhakaTime';
+import { filterScreenTimeByConsent, normalizeScreenTimeDetail } from './screenTimeHelper';
 import type { AssignedResponsibleWorker, MemberPermissions, UserRole } from '../types';
 
 export interface ResolvedAuthUser {
@@ -75,6 +76,7 @@ export async function getPortalFeatureFlags() {
   let dbFlags = {
     featureMyDawahTrack: true,
     featureCareRadar: true,
+    featureCareScreenTimeSignal: false,
     careNoContactSoonDays: 7,
     careNoContactUrgentDays: 14,
     careStalledStageDays: 30,
@@ -85,6 +87,7 @@ export async function getPortalFeatureFlags() {
       dbFlags = {
         featureMyDawahTrack: rows[0].featureMyDawahTrack ?? true,
         featureCareRadar: rows[0].featureCareRadar ?? true,
+        featureCareScreenTimeSignal: rows[0].featureCareScreenTimeSignal ?? false,
         careNoContactSoonDays: rows[0].careNoContactSoonDays ?? 7,
         careNoContactUrgentDays: rows[0].careNoContactUrgentDays ?? 14,
         careStalledStageDays: rows[0].careStalledStageDays ?? 30,
@@ -99,6 +102,10 @@ export async function getPortalFeatureFlags() {
       process.env.FEATURE_MY_DAWAH_TRACK === 'false' ? false : dbFlags.featureMyDawahTrack,
     featureCareRadar:
       process.env.FEATURE_CARE_RADAR === 'false' ? false : dbFlags.featureCareRadar,
+    featureCareScreenTimeSignal:
+      process.env.FEATURE_CARE_SCREEN_TIME_SIGNAL === 'true'
+        ? true
+        : dbFlags.featureCareScreenTimeSignal,
   };
 }
 
@@ -234,8 +241,10 @@ export async function getConsentedSelfReportForAdmin(contactId: string) {
     shareWeeklySummary: false,
     shareProductiveTime: false,
     shareScreenTime: false,
+    screenTimeDetail: 'total',
     updatedAt: new Date(),
   };
+  const screenTimeDetail = normalizeScreenTimeDetail((settings as any).screenTimeDetail);
 
   if (!settings.monitoringEnabled) {
     // Monitoring OFF: future/new/unshared data strictly hidden.
@@ -264,7 +273,7 @@ export async function getConsentedSelfReportForAdmin(contactId: string) {
       hasLinkedAccount: true,
       memberAccountId: acc.id,
       monitoringEnabled: false,
-      settings,
+      settings: { ...settings, screenTimeDetail },
       previouslySharedOnly: priorSnapshots.length > 0 || priorScreenSnapshots.length > 0,
       dailyReports: priorSnapshots.map((r) => ({ ...r, note: null })),
       dawahLogs: [],
@@ -275,10 +284,11 @@ export async function getConsentedSelfReportForAdmin(contactId: string) {
         priorScreenSnapshots.length > 0
           ? {
               snapshotOnly: true,
+              screenTimeDetail: 'total',
               todayMinutes: null,
               todayDataSource: null,
               weeklyAverageMinutes: null,
-              history: priorScreenSnapshots.slice(0, 14),
+              history: priorScreenSnapshots.slice(0, 14).map((s) => filterScreenTimeByConsent(s, 'total')),
             }
           : null,
     };
@@ -378,6 +388,7 @@ export async function getConsentedSelfReportForAdmin(contactId: string) {
   let screenTimeSummary: any = null;
   if (settings.shareScreenTime) {
     const todayScreen = screenRows.find((s) => s.recordDate === todayDhaka) || null;
+    const filteredToday = todayScreen ? filterScreenTimeByConsent(todayScreen, screenTimeDetail) : null;
     const weekScreenRows = screenRows.filter((s) => s.recordDate >= sevenDaysStart);
     const weekSum = weekScreenRows.reduce((s, r) => s + (Number(r.minutes) || 0), 0);
     const weeklyAverageMinutes =
@@ -385,11 +396,15 @@ export async function getConsentedSelfReportForAdmin(contactId: string) {
 
     screenTimeSummary = {
       snapshotOnly: false,
-      todayMinutes: todayScreen ? todayScreen.minutes : null,
-      todayDataSource: todayScreen ? todayScreen.dataSource : null,
+      screenTimeDetail,
+      todayMinutes: filteredToday ? filteredToday.minutes : null,
+      todayDataSource: filteredToday ? filteredToday.dataSource : null,
+      todayPickups: screenTimeDetail !== 'total' && filteredToday ? filteredToday.pickups ?? null : null,
+      todayCategories: screenTimeDetail !== 'total' && filteredToday ? filteredToday.categories ?? null : null,
+      todayTopApps: screenTimeDetail === 'apps' && filteredToday ? filteredToday.topApps ?? null : null,
       weeklyAverageMinutes,
       recordedDaysInWeek: weekScreenRows.length,
-      history: screenRows.slice(0, 14),
+      history: screenRows.slice(0, 14).map((s) => filterScreenTimeByConsent(s, screenTimeDetail)),
     };
   }
 

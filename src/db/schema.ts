@@ -1,142 +1,30 @@
-import { pgTable, text, timestamp, integer, uuid, date, pgEnum, jsonb, boolean, uniqueIndex } from "drizzle-orm/pg-core";
-import type { MemberPermissions } from "../types";
+import { pgTable, text, timestamp, integer, uuid, date, jsonb, boolean, uniqueIndex, doublePrecision } from "drizzle-orm/pg-core";
+import type { ScreenTimeCategories, ScreenTimeTopApp } from "../types";
+import {
+  priorityEnum,
+  contacts,
+  salahRecords,
+  activityRecords,
+  followUps,
+  observations,
+  generalActivities,
+  customCategories,
+  brandingSettings,
+  memberAccounts,
+} from "./schema-base";
 
-export const priorityEnum = pgEnum('priority', ['growing', 'stable', 'needs_attention', 'high_priority']);
-
-export const contacts = pgTable('contacts', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  name: text('name').notNull(),
-  phone: text('phone'),
-  age: integer('age'),
-  area: text('area'),
-  firstContactDate: date('first_contact_date').notNull(),
-  currentStage: integer('current_stage').default(1).notNull(),
-  growthScore: integer('growth_score').default(0).notNull(),
-  weeklyChange: integer('weekly_change').default(0).notNull(),
-  monthlyChange: integer('monthly_change').default(0).notNull(),
-  priorityLevel: priorityEnum('priority_level').default('stable').notNull(),
-  fajrTarget: boolean('fajr_target').default(false).notNull(),
-  jummahTarget: boolean('jummah_target').default(false).notNull(),
-  deeniyatTarget: boolean('deeniyat_target').default(false).notNull(),
-  tafseerTarget: boolean('tafseer_target').default(false).notNull(),
-  photoUrl: text('photo_url'),
-  categoryTags: jsonb('category_tags').$type<string[]>().default([]),
-  createdByAccountId: uuid('created_by_account_id'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
-
-export const salahRecords = pgTable('salah_records', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  contactId: uuid('contact_id').references(() => contacts.id).notNull(),
-  date: date('date').notNull(),
-  fajr: text('fajr'),
-  dhuhr: text('dhuhr'),
-  asr: text('asr'),
-  maghrib: text('maghrib'),
-  isha: text('isha'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
-
-export const activityRecords = pgTable('activity_records', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  contactId: uuid('contact_id').references(() => contacts.id).notNull(),
-  activityType: text('activity_type').notNull(),
-  date: date('date').notNull(),
-  notes: text('notes'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
-
-export const followUps = pgTable('follow_ups', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  contactId: uuid('contact_id').references(() => contacts.id).notNull(),
-  date: date('date').notNull(),
-  durationMinutes: integer('duration_minutes').default(0),
-  topic: text('topic'),
-  response: text('response'),
-  nextAction: text('next_action'),
-  nextActionDate: date('next_action_date'),
-  assignedTo: text('assigned_to'),
-  reminderNote: text('reminder_note'),
-  isCompleted: boolean('is_completed').default(false).notNull(),
-  completedAt: timestamp('completed_at'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
-
-export const observations = pgTable('observations', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  contactId: uuid('contact_id').references(() => contacts.id).notNull(),
-  category: text('category').notNull(),
-  observation: text('observation').notNull(),
-  level: text('level'),
-  source: text('source').default('admin'),
-  sourceVoiceEntryId: uuid('source_voice_entry_id'),
-  date: date('date').notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
-
-export const generalActivities = pgTable('general_activities', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  activityType: text('activity_type').notNull(),
-  date: date('date').notNull(),
-  notes: text('notes'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
-
-export const customCategories = pgTable('custom_categories', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  name: text('name').notNull().unique(), // System identifier (English)
-  banglaName: text('bangla_name'),
-  description: text('description'),
-  image: text('image'),
-  coverImage: text('cover_image'),
-  icon: text('icon'),
-  displayOrder: integer('display_order').default(0).notNull(),
-  isActive: boolean('is_active').default(true).notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
-
-export const brandingSettings = pgTable('branding_settings', {
-  id: integer('id').primaryKey(),
-  primaryLogo: text('primary_logo'),
-  mobileLogo: text('mobile_logo'),
-  favicon: text('favicon'),
-  heroBackground: text('hero_background'),
-  cornerImage: text('corner_image'),
-  featureMyDawahTrack: boolean('feature_my_dawah_track').default(true),
-  featureCareRadar: boolean('feature_care_radar').default(true),
-  careNoContactSoonDays: integer('care_no_contact_soon_days').default(7),
-  careNoContactUrgentDays: integer('care_no_contact_urgent_days').default(14),
-  careStalledStageDays: integer('care_stalled_stage_days').default(30),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
-
-export const memberAccounts = pgTable('member_accounts', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  contactId: uuid('contact_id').references(() => contacts.id, { onDelete: 'set null' }),
-  username: text('username').notNull().unique(),
-  passwordHash: text('password_hash').notNull(),
-  role: text('role').default('member').notNull(), // 'admin' | 'responsible' | 'member'
-  permissions: jsonb('permissions').$type<MemberPermissions>().default({}),
-  isActive: boolean('is_active').default(true).notNull(),
-
-  // Privacy & Public Sharing
-  isPublic: boolean('is_public').default(false).notNull(),
-  shareSlug: text('share_slug').unique(),
-  customBio: text('custom_bio'),
-  privacyProfileInfo: boolean('privacy_profile_info').default(true).notNull(),
-  privacyGrowthStage: boolean('privacy_growth_stage').default(true).notNull(),
-  privacyGrowthJourney: boolean('privacy_growth_journey').default(true).notNull(),
-  privacySalahTracking: boolean('privacy_salah_tracking').default(true).notNull(),
-  privacyActivities: boolean('privacy_activities').default(true).notNull(),
-  privacyPhone: boolean('privacy_phone').default(false).notNull(),
-  privacyArea: boolean('privacy_area').default(true).notNull(),
-  themePreference: text('theme_preference'), // 'forest' | 'ivory' | 'orchid' | 'auto' | null
-  textScale: text('text_scale'), // 'sm' | 'md' | 'lg' | null
-
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+export {
+  priorityEnum,
+  contacts,
+  salahRecords,
+  activityRecords,
+  followUps,
+  observations,
+  generalActivities,
+  customCategories,
+  brandingSettings,
+  memberAccounts,
+};
 
 export const aiVoiceEntries = pgTable('ai_voice_entries', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -230,13 +118,46 @@ export const memberScreenTimeRecords = pgTable('member_screen_time_records', {
   contactId: uuid('contact_id').references(() => contacts.id, { onDelete: 'set null' }),
   recordDate: date('record_date').notNull(),
   minutes: integer('minutes').default(0).notNull(),
-  dataSource: text('data_source').default('manual').notNull(), // 'manual' | 'android_usage_access' | 'ios_screen_time' | 'companion_sync'
+  dataSource: text('data_source').default('manual').notNull(), // 'manual' | 'screenshot' | 'android_usage_access' | 'ios_screen_time' | 'companion_sync'
+  pickups: integer('pickups'),
+  categories: jsonb('categories').$type<ScreenTimeCategories | null>(),
+  topApps: jsonb('top_apps').$type<ScreenTimeTopApp[] | null>(),
+  confidence: doublePrecision('confidence'),
+  sourceDetail: text('source_detail'),
   wasSharedAtSubmit: boolean('was_shared_at_submit').default(false).notNull(),
   note: text('note'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (t) => [
   uniqueIndex('member_screen_time_acc_date_idx').on(t.memberAccountId, t.recordDate),
+]);
+
+export const memberScreenTimeLog = pgTable('member_screen_time_log', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  memberAccountId: uuid('member_account_id').references(() => memberAccounts.id, { onDelete: 'cascade' }).notNull(),
+  recordDate: date('record_date').notNull(),
+  minutes: integer('minutes').default(0).notNull(),
+  dataSource: text('data_source').default('manual').notNull(),
+  sourceDetail: text('source_detail'),
+  pickups: integer('pickups'),
+  categories: jsonb('categories').$type<ScreenTimeCategories | null>(),
+  topApps: jsonb('top_apps').$type<ScreenTimeTopApp[] | null>(),
+  confidence: doublePrecision('confidence'),
+  action: text('action').default('saved').notNull(), // 'saved' | 'skipped_lower_precedence' | 'deleted'
+  reason: text('reason'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const usageSessions = pgTable('usage_sessions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  memberAccountId: uuid('member_account_id').references(() => memberAccounts.id, { onDelete: 'cascade' }).notNull(),
+  sessionDate: date('session_date').notNull(),
+  activeSeconds: integer('active_seconds').default(0).notNull(),
+  lastHeartbeatAt: timestamp('last_heartbeat_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex('usage_sessions_acc_date_idx').on(t.memberAccountId, t.sessionDate),
 ]);
 
 export const memberDawahLogs = pgTable('member_dawah_logs', {
@@ -266,6 +187,7 @@ export const memberSharingSettings = pgTable('member_sharing_settings', {
   shareWeeklySummary: boolean('share_weekly_summary').default(false).notNull(),
   shareProductiveTime: boolean('share_productive_time').default(false).notNull(),
   shareScreenTime: boolean('share_screen_time').default(false).notNull(),
+  screenTimeDetail: text('screen_time_detail').default('total').notNull(), // 'total' | 'categories' | 'apps'
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 

@@ -190,6 +190,26 @@ export default function Monitoring() {
                         )}
                       </div>
                     )}
+                    {rep.screenTimeCategories && rep.screenTimeDetail !== 'total' && (
+                      <div className="flex flex-wrap gap-1.5 text-[10px] text-muted">
+                        {Object.entries(rep.screenTimeCategories)
+                          .filter(([, mins]) => Number(mins) > 0)
+                          .map(([cat, mins]) => (
+                            <span key={cat} className="px-2 py-0.5 rounded-md bg-surface-1 border border-line-1 tabular-nums">
+                              {cat}: {formatMinutesCompactBn(Number(mins))}
+                            </span>
+                          ))}
+                      </div>
+                    )}
+                    {Array.isArray(rep.screenTimeTopApps) && rep.screenTimeDetail === 'apps' && rep.screenTimeTopApps.length > 0 && (
+                      <div className="text-[10px] text-muted truncate">
+                        শীর্ষ অ্যাপ:{' '}
+                        {rep.screenTimeTopApps
+                          .slice(0, 3)
+                          .map((a: any) => `${a.appName} (${formatMinutesCompactBn(a.minutes)})`)
+                          .join(' · ')}
+                      </div>
+                    )}
                     {rep.note && (
                       <p className="text-xs text-text/80 italic line-clamp-2">“{rep.note}”</p>
                     )}

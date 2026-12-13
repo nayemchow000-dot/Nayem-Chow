@@ -246,9 +246,23 @@ export interface MemberDailyReport {
 
 export type ScreenTimeDataSource =
   | 'manual'
+  | 'screenshot'
   | 'android_usage_access'
   | 'ios_screen_time'
   | 'companion_sync';
+
+export type ScreenTimeCategoryKey = 'social' | 'video' | 'games' | 'islamic' | 'other';
+
+export type ScreenTimeCategories = Partial<Record<ScreenTimeCategoryKey, number>>;
+
+export interface ScreenTimeTopApp {
+  appName: string;
+  packageName?: string | null;
+  minutes: number;
+  category: ScreenTimeCategoryKey;
+}
+
+export type ScreenTimeDetailLevel = 'total' | 'categories' | 'apps';
 
 export interface ScreenTimeRecord {
   id: string;
@@ -257,6 +271,11 @@ export interface ScreenTimeRecord {
   recordDate: string;
   minutes: number;
   dataSource: ScreenTimeDataSource;
+  pickups?: number | null;
+  categories?: ScreenTimeCategories | null;
+  topApps?: ScreenTimeTopApp[] | null;
+  confidence?: number | null;
+  sourceDetail?: string | null;
   wasSharedAtSubmit?: boolean;
   note?: string | null;
   createdAt: string;
@@ -291,6 +310,7 @@ export interface MemberSharingSettings {
   shareWeeklySummary: boolean;
   shareProductiveTime: boolean;
   shareScreenTime: boolean;
+  screenTimeDetail: ScreenTimeDetailLevel;
   updatedAt: string;
 }
 
@@ -358,8 +378,10 @@ export interface MemberReminder {
 export interface PortalSettings {
   featureMyDawahTrack: boolean;
   featureCareRadar: boolean;
+  featureCareScreenTimeSignal: boolean;
   careNoContactSoonDays: number;
   careNoContactUrgentDays: number;
   careStalledStageDays: number;
 }
+
 

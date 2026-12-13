@@ -35,6 +35,7 @@ const GAP_LABELS: Record<string, string> = {
   salah_decline: 'সালাতের ধারাবাহিকতা কমেছে',
   missing_reports: 'নিয়মিত রিপোর্ট অনুপস্থিত',
   self_admin_diff: 'Self Report ও পর্যবেক্ষণে পার্থক্য',
+  high_screen_time: 'দৈনিক স্ক্রিন টাইম বৃদ্ধি (সম্মতিপ্রাপ্ত)',
   unknown_info: 'প্রাথমিক তথ্য অসম্পূর্ণ',
 };
 

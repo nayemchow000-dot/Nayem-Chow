@@ -269,6 +269,39 @@ export const ensureAiTables = async () => {
       undo_payload jsonb,
       created_at timestamp NOT NULL DEFAULT now()
     )`,
+    `ALTER TABLE branding_settings ADD COLUMN IF NOT EXISTS feature_care_screen_time_signal boolean NOT NULL DEFAULT false`,
+    `ALTER TABLE member_sharing_settings ADD COLUMN IF NOT EXISTS screen_time_detail text NOT NULL DEFAULT 'total'`,
+    `ALTER TABLE member_screen_time_records ADD COLUMN IF NOT EXISTS pickups integer`,
+    `ALTER TABLE member_screen_time_records ADD COLUMN IF NOT EXISTS categories jsonb`,
+    `ALTER TABLE member_screen_time_records ADD COLUMN IF NOT EXISTS top_apps jsonb`,
+    `ALTER TABLE member_screen_time_records ADD COLUMN IF NOT EXISTS confidence double precision`,
+    `ALTER TABLE member_screen_time_records ADD COLUMN IF NOT EXISTS source_detail text`,
+    `CREATE TABLE IF NOT EXISTS member_screen_time_log (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      member_account_id uuid NOT NULL REFERENCES member_accounts(id) ON DELETE CASCADE,
+      record_date date NOT NULL,
+      minutes integer NOT NULL DEFAULT 0,
+      data_source text NOT NULL DEFAULT 'manual',
+      source_detail text,
+      pickups integer,
+      categories jsonb,
+      top_apps jsonb,
+      confidence double precision,
+      action text NOT NULL DEFAULT 'saved',
+      reason text,
+      created_at timestamp NOT NULL DEFAULT now()
+    )`,
+    `CREATE INDEX IF NOT EXISTS member_screen_time_log_acc_date_idx ON member_screen_time_log(member_account_id, record_date)`,
+    `CREATE TABLE IF NOT EXISTS usage_sessions (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      member_account_id uuid NOT NULL REFERENCES member_accounts(id) ON DELETE CASCADE,
+      session_date date NOT NULL,
+      active_seconds integer NOT NULL DEFAULT 0,
+      last_heartbeat_at timestamp NOT NULL DEFAULT now(),
+      created_at timestamp NOT NULL DEFAULT now(),
+      updated_at timestamp NOT NULL DEFAULT now()
+    )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS usage_sessions_acc_date_idx ON usage_sessions(member_account_id, session_date)`,
   ];
 
   for (const sql of statements) {

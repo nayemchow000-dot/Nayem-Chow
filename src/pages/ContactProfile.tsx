@@ -1379,6 +1379,34 @@ export default function ContactProfile() {
                                 ))}
                               </div>
                             )}
+
+                            {sr.screenTimeSummary.screenTimeDetail !== 'total' &&
+                              sr.screenTimeSummary.todayCategories && (
+                                <div className="pt-2 border-t border-line-1 flex flex-wrap gap-1.5 text-[10px]">
+                                  {Object.entries(sr.screenTimeSummary.todayCategories)
+                                    .filter(([, mins]) => Number(mins) > 0)
+                                    .map(([cat, mins]) => (
+                                      <span
+                                        key={cat}
+                                        className="px-2 py-0.5 rounded-md bg-surface-1 border border-line-1 text-muted tabular-nums"
+                                      >
+                                        {cat}: {formatMinutesCompactBn(Number(mins))}
+                                      </span>
+                                    ))}
+                                </div>
+                              )}
+
+                            {sr.screenTimeSummary.screenTimeDetail === 'apps' &&
+                              Array.isArray(sr.screenTimeSummary.todayTopApps) &&
+                              sr.screenTimeSummary.todayTopApps.length > 0 && (
+                                <div className="pt-1 text-[11px] text-muted">
+                                  আজকের শীর্ষ অ্যাপ:{' '}
+                                  {sr.screenTimeSummary.todayTopApps
+                                    .slice(0, 4)
+                                    .map((a: any) => `${a.appName} (${formatMinutesCompactBn(a.minutes)})`)
+                                    .join(' · ')}
+                                </div>
+                              )}
                           </CardContent>
                         </Card>
                       )}

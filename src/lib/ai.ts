@@ -15,6 +15,7 @@ import {
   getModelDiagnostics,
   type ModelRole,
 } from "./models";
+import { categorizeAppName } from "./screenTimeHelper";
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -1204,5 +1205,222 @@ Match clearly performed items to matchedItemKeys, extract any Dawah interactions
     return fallback();
   }
 }
+
+export interface ScreenTimeScreenshotExtraction {
+  recordDate: string | null;
+  totalMinutes: number;
+  pickups: number | null;
+  apps: Array<{
+    appName: string;
+    minutes: number;
+    category: "social" | "video" | "games" | "islamic" | "other";
+  }>;
+  categories: {
+    social: number;
+    video: number;
+    games: number;
+    islamic: number;
+    other: number;
+  };
+  confidence: number;
+  detectedPlatform: "android_dw" | "ios" | "bengali_ui" | "other";
+  notes: string;
+  modelUsed: string;
+}
+
+export async function extractScreenTimeFromScreenshot(params: {
+  buffer: Buffer;
+  mimeType: string;
+  defaultDate: string;
+}): Promise<ScreenTimeScreenshotExtraction> {
+  if (!resolveGeminiApiKey()) {
+    throw new Error("স্ক্রিনশট বিশ্লেষণের জন্য সার্ভারে GEMINI_API_KEY কনফিগার করা নেই।");
+  }
+
+  const allowedMime = /^image\/(png|jpeg|jpg|webp)$/i.test(params.mimeType)
+    ? params.mimeType.toLowerCase().replace("image/jpg", "image/jpeg")
+    : "image/png";
+
+  await discoverModels().catch(() => {});
+  const chains = Array.from(
+    new Set([...getModelChain("fast"), ...getModelChain("smart")])
+  );
+  const modelChain = chains.length > 0 ? chains : ["gemini-3.5-flash-lite", "gemini-4-carbon"];
+
+  const base64Data = params.buffer.toString("base64");
+  const imagePart = {
+    inlineData: {
+      mimeType: allowedMime,
+      data: base64Data,
+    },
+  };
+
+  const promptText = `You are reading a smartphone Screen Time / Digital Wellbeing screenshot (Android Digital Wellbeing, iOS Screen Time, or Bengali UI).
+Extract the visible screen time statistics accurately.
+Rules:
+1. Convert hours & minutes (including Bengali numerals ০-৯, "ঘণ্টা", "মিনিট", "hr", "h", "min", "m") into integer total minutes.
+2. totalMinutes must be an integer between 0 and 1440.
+3. Extract phone pickups / unlocks count if visible (otherwise -1).
+4. Extract each visible app's name and minutes, and classify each app into one of:
+   - "social" (Facebook, Instagram, WhatsApp, Messenger, Telegram, X, Snapchat, etc.)
+   - "video" (YouTube, TikTok, Reels, Netflix, Bongo, Chorki, etc.)
+   - "games" (PUBG, Free Fire, Ludo, Clash, Mobile games)
+   - "islamic" (Quran, Al-Quran, Muslim Pro, Hadith, Prayer times, Dua apps)
+   - "other" (Chrome, Settings, Camera, Phone, Docs, etc.)
+5. Also provide category totals (social, video, games, islamic, other) in minutes.
+6. If a specific date is clearly visible, output YYYY-MM-DD (using year ${params.defaultDate.slice(0, 4)} if year is omitted), otherwise empty string "".
+7. Output confidence from 0.0 to 1.0 based on clarity of numbers in the screenshot.
+8. Provide a short 1-sentence Bengali note explaining what was read.
+9. Set detectedPlatform strictly to one of: "android_dw" (Android Digital Wellbeing), "ios" (iOS Screen Time), "bengali_ui" (Bengali OS/app labels or numerals), or "other".`;
+
+  let lastErr: any = null;
+  for (const model of modelChain) {
+    try {
+      const ai = getAiClient();
+      const thinkingCfg = buildThinkingConfig(model, "low");
+      const response = await withTimeout(
+        ai.models.generateContent({
+          model,
+          contents: { parts: [imagePart, { text: promptText }] },
+          config: {
+            systemInstruction: "Extract phone screen time metrics from screenshots accurately into strict JSON.",
+            ...(thinkingCfg || {}),
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                recordDate: { type: Type.STRING },
+                totalMinutes: { type: Type.INTEGER },
+                pickups: { type: Type.INTEGER },
+                detectedPlatform: { type: Type.STRING },
+                confidence: { type: Type.NUMBER },
+                notes: { type: Type.STRING },
+                apps: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      appName: { type: Type.STRING },
+                      minutes: { type: Type.INTEGER },
+                      category: { type: Type.STRING },
+                    },
+                    required: ["appName", "minutes", "category"],
+                  },
+                },
+                categories: {
+                  type: Type.OBJECT,
+                  properties: {
+                    social: { type: Type.INTEGER },
+                    video: { type: Type.INTEGER },
+                    games: { type: Type.INTEGER },
+                    islamic: { type: Type.INTEGER },
+                    other: { type: Type.INTEGER },
+                  },
+                },
+              },
+              required: ["totalMinutes", "apps", "confidence", "notes"],
+            },
+          },
+        }),
+        20000,
+        "স্ক্রিনশট বিশ্লেষণ"
+      );
+
+      const raw = JSON.parse((response.text ?? "{}").trim());
+      const validCats = new Set(["social", "video", "games", "islamic", "other"]);
+      const apps = Array.isArray(raw.apps)
+        ? raw.apps
+            .map((a: any) => {
+              const appName = String(a.appName || "").trim().slice(0, 80);
+              const modelCat = validCats.has(String(a.category)) ? String(a.category) : "other";
+              const deterministicCat = categorizeAppName(appName);
+              const category = (deterministicCat !== "other" ? deterministicCat : modelCat) as
+                | "social"
+                | "video"
+                | "games"
+                | "islamic"
+                | "other";
+              return {
+                appName,
+                minutes: Math.min(1440, Math.max(0, Math.round(Number(a.minutes) || 0))),
+                category,
+              };
+            })
+            .filter((a: any) => a.appName && a.minutes >= 0)
+            .slice(0, 15)
+        : [];
+
+      const categories = {
+        social: Math.max(0, Math.round(Number(raw.categories?.social) || 0)),
+        video: Math.max(0, Math.round(Number(raw.categories?.video) || 0)),
+        games: Math.max(0, Math.round(Number(raw.categories?.games) || 0)),
+        islamic: Math.max(0, Math.round(Number(raw.categories?.islamic) || 0)),
+        other: Math.max(0, Math.round(Number(raw.categories?.other) || 0)),
+      };
+
+      const derived = { social: 0, video: 0, games: 0, islamic: 0, other: 0 };
+      for (const a of apps) {
+        derived[a.category] += a.minutes;
+      }
+      const derivedSum = derived.social + derived.video + derived.games + derived.islamic + derived.other;
+      const catSum =
+        categories.social +
+        categories.video +
+        categories.games +
+        categories.islamic +
+        categories.other;
+      if (apps.length > 0 && (catSum === 0 || derivedSum > catSum)) {
+        categories.social = derived.social;
+        categories.video = derived.video;
+        categories.games = derived.games;
+        categories.islamic = derived.islamic;
+        categories.other = derived.other;
+      }
+
+      const rawTotal = Number(raw.totalMinutes);
+      const appsSum = apps.reduce((s: number, a: any) => s + a.minutes, 0);
+      const totalMinutes = Math.min(
+        1440,
+        Math.max(0, Math.round(Number.isFinite(rawTotal) && rawTotal > 0 ? rawTotal : appsSum))
+      );
+
+      const rawPickups = Number(raw.pickups);
+      const pickups =
+        Number.isFinite(rawPickups) && rawPickups >= 0 && rawPickups <= 2000
+          ? Math.round(rawPickups)
+          : null;
+
+      const dateStr = String(raw.recordDate || "").trim();
+      const recordDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr : null;
+      const validPlatforms = new Set(["android_dw", "ios", "bengali_ui", "other"]);
+      const detectedPlatform = validPlatforms.has(String(raw.detectedPlatform))
+        ? (String(raw.detectedPlatform) as ScreenTimeScreenshotExtraction["detectedPlatform"])
+        : "other";
+
+      return {
+        recordDate,
+        totalMinutes,
+        pickups,
+        apps,
+        categories,
+        confidence: Math.min(1, Math.max(0, Number(raw.confidence) || 0.75)),
+        detectedPlatform,
+        notes: String(raw.notes || "স্ক্রিনশট থেকে তথ্য পড়া হয়েছে। অনুগ্রহ করে মিলিয়ে নিন।"),
+        modelUsed: model,
+      };
+    } catch (err: any) {
+      lastErr = err;
+      if (isModelNotFoundError(err)) {
+        markModelUnavailable(model, "404 on screenshot extraction");
+      }
+      console.warn(`[Screenshot Extraction Failed: ${model}]`, err?.message || err);
+    }
+  }
+
+  throw new Error(
+    lastErr?.message || "স্ক্রিনশট থেকে স্ক্রিন টাইম পড়া যায়নি। অনুগ্রহ করে স্পষ্ট ছবি দিন অথবা হাতে সময় লিখুন।"
+  );
+}
+
 
 

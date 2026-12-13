@@ -165,8 +165,68 @@ export const mePreferencesSchema = z.object({
 export const portalSettingsUpdateSchema = z.object({
   featureMyDawahTrack: z.boolean().optional(),
   featureCareRadar: z.boolean().optional(),
+  featureCareScreenTimeSignal: z.boolean().optional(),
   careNoContactSoonDays: z.coerce.number().int().min(1).max(60).optional(),
   careNoContactUrgentDays: z.coerce.number().int().min(2).max(90).optional(),
   careStalledStageDays: z.coerce.number().int().min(5).max(180).optional(),
 });
+
+const screenTimeCategoriesSchema = z
+  .object({
+    social: z.coerce.number().int().min(0).max(1440).optional(),
+    video: z.coerce.number().int().min(0).max(1440).optional(),
+    games: z.coerce.number().int().min(0).max(1440).optional(),
+    islamic: z.coerce.number().int().min(0).max(1440).optional(),
+    other: z.coerce.number().int().min(0).max(1440).optional(),
+  })
+  .optional()
+  .nullable();
+
+const screenTimeTopAppSchema = z.object({
+  appName: z.string().trim().min(1).max(80),
+  packageName: z.string().trim().max(120).nullish(),
+  minutes: z.coerce.number().int().min(0).max(1440),
+  category: z.enum(['social', 'video', 'games', 'islamic', 'other']).optional(),
+});
+
+export const screenTimeUpsertSchema = z.object({
+  recordDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  minutes: z.coerce.number().min(0).max(1440),
+  dataSource: z
+    .enum(['manual', 'screenshot', 'android_usage_access', 'ios_screen_time', 'companion_sync'])
+    .optional()
+    .default('manual'),
+  sourceDetail: z.string().trim().max(120).nullish(),
+  pickups: z.coerce.number().int().min(0).max(2000).nullish(),
+  categories: screenTimeCategoriesSchema,
+  topApps: z.array(screenTimeTopAppSchema).max(20).nullish(),
+  confidence: z.coerce.number().min(0).max(1).nullish(),
+  note: z.string().trim().max(300).nullish(),
+});
+
+export const companionSyncSchema = z.object({
+  recordDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  minutes: z.coerce.number().min(0).max(1440),
+  pickups: z.coerce.number().int().min(0).max(2000).nullish(),
+  categories: screenTimeCategoriesSchema,
+  topApps: z.array(screenTimeTopAppSchema).max(20).nullish(),
+  sourceDetail: z.string().trim().max(120).optional().default('android_usage_stats_v1'),
+});
+
+export const usageHeartbeatSchema = z.object({
+  sessionDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  deltaSeconds: z.coerce.number().int().min(1).max(120),
+});
+
+export const sharingUpdateSchema = z.object({
+  monitoringEnabled: z.boolean().optional(),
+  shareDailyAmal: z.boolean().optional(),
+  shareDawahActivities: z.boolean().optional(),
+  sharePersonalNotes: z.boolean().optional(),
+  shareWeeklySummary: z.boolean().optional(),
+  shareProductiveTime: z.boolean().optional(),
+  shareScreenTime: z.boolean().optional(),
+  screenTimeDetail: z.enum(['total', 'categories', 'apps']).optional(),
+});
+
 

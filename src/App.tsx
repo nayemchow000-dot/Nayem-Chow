@@ -5,6 +5,7 @@ import DawahChatbot from './components/DawahChatbot';
 import VoiceCommandCenter from './components/VoiceCommandCenter';
 import TopCareRadarDropdown from './components/TopCareRadarDropdown';
 import CarePlanDrawer from './components/CarePlanDrawer';
+import PortalUsageTracker from './components/PortalUsageTracker';
 import { BrandLogo } from './components/BrandLogo';
 import { ThemeSwitcher, FirstLoginThemePrompt } from './components/ThemeSwitcher';
 import {
@@ -426,7 +427,8 @@ function ProtectedLayout() {
           </nav>
         )}
 
-        {/* Care Plan Drawer, Voice Command Center & Multi-turn Gemini Dawah Assistant */}
+        {/* Care Plan Drawer, In-App Usage Tracker, Voice Command Center & Multi-turn Gemini Dawah Assistant */}
+        <PortalUsageTracker />
         <CarePlanDrawer />
         <VoiceCommandCenter />
         <DawahChatbot />

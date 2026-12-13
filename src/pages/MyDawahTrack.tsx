@@ -1314,6 +1314,54 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                           />
                         </label>
                       ))}
+
+                      {sharing.shareScreenTime && (
+                        <div className="p-3.5 rounded-2xl bg-surface-1 border border-line-2 space-y-2">
+                          <div className="text-xs font-semibold text-text">
+                            স্ক্রিন টাইমের কতটুকু বিস্তারিত শেয়ার করবেন?
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            {(
+                              [
+                                {
+                                  id: 'total',
+                                  label: 'শুধু মোট সময়',
+                                  desc: 'ডিফল্ট · শুধু দৈনিক মোট',
+                                },
+                                {
+                                  id: 'categories',
+                                  label: 'ক্যাটাগরি ভাগসহ',
+                                  desc: 'অ্যাপের নাম ছাড়া',
+                                },
+                                {
+                                  id: 'apps',
+                                  label: 'অ্যাপের নামসহ',
+                                  desc: 'শীর্ষ অ্যাপের তালিকাসহ',
+                                },
+                              ] as const
+                            ).map((lvl) => {
+                              const currentLvl = (sharing as any).screenTimeDetail || 'total';
+                              const active = currentLvl === lvl.id;
+                              return (
+                                <button
+                                  key={lvl.id}
+                                  type="button"
+                                  disabled={savingSharing || !sharing.monitoringEnabled}
+                                  onClick={() => handleUpdateSharing({ screenTimeDetail: lvl.id } as any)}
+                                  className={`p-2.5 rounded-xl border text-left transition-all ${
+                                    active
+                                      ? 'bg-accent/15 border-accent text-text'
+                                      : 'glass-2 text-muted hover:text-text'
+                                  }`}
+                                >
+                                  <div className="text-xs font-semibold">{lvl.label}</div>
+                                  <div className="text-[10px] opacity-80 mt-0.5">{lvl.desc}</div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </>
                 )}

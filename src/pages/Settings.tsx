@@ -88,6 +88,7 @@ export default function Settings() {
   const [portalForm, setPortalForm] = useState<PortalSettings>({
     featureMyDawahTrack: true,
     featureCareRadar: true,
+    featureCareScreenTimeSignal: false,
     careNoContactSoonDays: 7,
     careNoContactUrgentDays: 14,
     careStalledStageDays: 30,
@@ -330,6 +331,19 @@ export default function Settings() {
                 type="checkbox"
                 checked={portalForm.featureCareRadar}
                 onChange={(e) => setPortalForm((p) => ({ ...p, featureCareRadar: e.target.checked }))}
+                className="w-4 h-4 accent-accent"
+              />
+            </label>
+
+            <label className="flex items-center justify-between p-3.5 rounded-2xl glass-2 cursor-pointer">
+              <div>
+                <div className="text-sm font-medium text-text">Care Radar: স্ক্রিন টাইম বৃদ্ধি সংকেত (ঐচ্ছিক)</div>
+                <div className="text-xs text-muted">ডিফল্ট বন্ধ — চালু করলে শুধুমাত্র সম্মতিপ্রাপ্ত সদস্যের স্ক্রিন টাইম অস্বাভাবিক বাড়লে সৌজন্যমূলক সিগন্যাল দেখাবে</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(portalForm.featureCareScreenTimeSignal)}
+                onChange={(e) => setPortalForm((p) => ({ ...p, featureCareScreenTimeSignal: e.target.checked }))}
                 className="w-4 h-4 accent-accent"
               />
             </label>

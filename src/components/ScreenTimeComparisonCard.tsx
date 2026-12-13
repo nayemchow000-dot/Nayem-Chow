@@ -17,14 +17,16 @@ import { useThemePalette } from '../contexts/ThemeContext';
 export function getScreenTimeSourceLabelBn(source?: ScreenTimeDataSource | string | null): string {
   switch (source) {
     case 'android_usage_access':
-      return 'Android Usage Access';
+      return 'অটো (Android Usage)';
     case 'ios_screen_time':
-      return 'iOS Screen Time';
+      return 'অটো (iOS Screen Time)';
     case 'companion_sync':
-      return 'অটো কম্প্যানিয়ন সিংক';
+      return 'অটো (কম্প্যানিয়ন)';
+    case 'screenshot':
+      return 'স্ক্রিনশট';
     case 'manual':
     default:
-      return 'ম্যানুয়াল এন্ট্রি';
+      return 'হাতে লেখা';
   }
 }
 

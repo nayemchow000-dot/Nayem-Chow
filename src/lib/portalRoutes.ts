@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import multer from 'multer';
 import { db, ensureAiTables } from '../db/db';
 import {
   contacts,
@@ -7,6 +8,8 @@ import {
   trackerItems,
   memberDailyReports,
   memberScreenTimeRecords,
+  memberScreenTimeLog,
+  usageSessions,
   memberDawahLogs,
   memberNotes,
   memberSharingSettings,
@@ -31,14 +34,39 @@ import {
   recomputeCareForContact,
   completeCareTaskAndGenerateNext,
 } from './careRadar';
-import { analyzeVoiceForMyTrack } from './ai';
+import { analyzeVoiceForMyTrack, extractScreenTimeFromScreenshot } from './ai';
 import {
   getDhakaDateStr,
   formatDhakaDisplayDateBn,
   computeProductiveMinutes,
   sanitizeItemMinutes,
 } from './dhakaTime';
-import { aiLimiter, portalSettingsUpdateSchema } from './securityMiddleware';
+import {
+  aiLimiter,
+  portalSettingsUpdateSchema,
+  screenTimeUpsertSchema,
+  companionSyncSchema,
+  usageHeartbeatSchema,
+  sharingUpdateSchema,
+} from './securityMiddleware';
+import {
+  saveScreenTimeWithPrecedence,
+  filterScreenTimeByConsent,
+  normalizeScreenTimeDetail,
+  getScreenTimeSourceRank,
+} from './screenTimeHelper';
+
+const screenshotUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    if (/^image\/(png|jpeg|jpg|webp)$/i.test(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error('শুধুমাত্র PNG, JPEG বা WebP স্ক্রিনশট ছবি আপলোড করা যাবে।'));
+    }
+  },
+});
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -96,6 +124,7 @@ portalRouter.put('/portal/settings', async (req, res) => {
     const {
       featureMyDawahTrack,
       featureCareRadar,
+      featureCareScreenTimeSignal,
       careNoContactSoonDays,
       careNoContactUrgentDays,
       careStalledStageDays,
@@ -105,6 +134,9 @@ portalRouter.put('/portal/settings', async (req, res) => {
     const updatePayload: any = { updatedAt: new Date() };
     if (featureMyDawahTrack !== undefined) updatePayload.featureMyDawahTrack = featureMyDawahTrack;
     if (featureCareRadar !== undefined) updatePayload.featureCareRadar = featureCareRadar;
+    if (featureCareScreenTimeSignal !== undefined) {
+      updatePayload.featureCareScreenTimeSignal = featureCareScreenTimeSignal;
+    }
     if (careNoContactSoonDays !== undefined) updatePayload.careNoContactSoonDays = careNoContactSoonDays;
     if (careNoContactUrgentDays !== undefined) updatePayload.careNoContactUrgentDays = careNoContactUrgentDays;
     if (careStalledStageDays !== undefined) updatePayload.careStalledStageDays = careStalledStageDays;
@@ -624,7 +656,7 @@ portalRouter.get('/my-time/summary', async (req, res) => {
     const sevenStart = getDateStr(-6);
     const thirtyStart = getDateStr(-29);
 
-    const [itemsList, reports, screenRows] = await Promise.all([
+    const [itemsList, reports, screenRows, usageRows] = await Promise.all([
       db.select().from(trackerItems).where(eq(trackerItems.isActive, true)).orderBy(asc(trackerItems.displayOrder)),
       db
         .select()
@@ -637,6 +669,12 @@ portalRouter.get('/my-time/summary', async (req, res) => {
         .from(memberScreenTimeRecords)
         .where(eq(memberScreenTimeRecords.memberAccountId, authUser.userId))
         .orderBy(desc(memberScreenTimeRecords.recordDate))
+        .limit(40),
+      db
+        .select()
+        .from(usageSessions)
+        .where(eq(usageSessions.memberAccountId, authUser.userId))
+        .orderBy(desc(usageSessions.sessionDate))
         .limit(40),
     ]);
 
@@ -675,6 +713,25 @@ portalRouter.get('/my-time/summary', async (req, res) => {
           )
         : 0;
 
+    const rangeScreenHistory = screenRows.filter((s) => s.recordDate >= startDate).slice(0, 30);
+    const rangeCategoryTotals = { social: 0, video: 0, games: 0, islamic: 0, other: 0 };
+    for (const r of rangeScreenHistory) {
+      const cats = (r.categories || {}) as Record<string, number>;
+      rangeCategoryTotals.social += Number(cats.social) || 0;
+      rangeCategoryTotals.video += Number(cats.video) || 0;
+      rangeCategoryTotals.games += Number(cats.games) || 0;
+      rangeCategoryTotals.islamic += Number(cats.islamic) || 0;
+      rangeCategoryTotals.other += Number(cats.other) || 0;
+    }
+
+    const todayInAppRow = usageRows.find((u) => u.sessionDate === todayDhaka) || null;
+    const weeklyInAppSeconds = usageRows
+      .filter((u) => u.sessionDate >= sevenStart)
+      .reduce((s, u) => s + (Number(u.activeSeconds) || 0), 0);
+    const monthlyInAppSeconds = usageRows
+      .filter((u) => u.sessionDate >= thirtyStart)
+      .reduce((s, u) => s + (Number(u.activeSeconds) || 0), 0);
+
     const todayRep = reportByDate.get(todayDhaka);
     const todayProductiveMinutes = minsForReport(todayRep);
     const weekProductiveMinutes = reports
@@ -712,10 +769,22 @@ portalRouter.get('/my-time/summary', async (req, res) => {
       screenTime: {
         todayMinutes: todayScreen ? todayScreen.minutes : null,
         todayDataSource: todayScreen ? todayScreen.dataSource : null,
+        todayPickups: todayScreen ? todayScreen.pickups ?? null : null,
+        todayCategories: todayScreen ? todayScreen.categories ?? null : null,
+        todayTopApps: todayScreen ? todayScreen.topApps ?? null : null,
+        todayConfidence: todayScreen ? todayScreen.confidence ?? null : null,
+        todaySourceDetail: todayScreen ? todayScreen.sourceDetail ?? null : null,
         todayNote: todayScreen ? todayScreen.note : null,
         weeklyAverageMinutes: weeklyAvgScreenTimeMinutes,
         recordedDaysInWeek: weekScreenRows.length,
-        history: screenRows.filter((s) => s.recordDate >= startDate).slice(0, 30),
+        rangeCategoryTotals,
+        history: rangeScreenHistory,
+      },
+      inAppUsage: {
+        todaySeconds: todayInAppRow ? Number(todayInAppRow.activeSeconds) || 0 : 0,
+        weeklySeconds: weeklyInAppSeconds,
+        monthlySeconds: monthlyInAppSeconds,
+        lastHeartbeatAt: todayInAppRow?.lastHeartbeatAt || null,
       },
       productiveTime: {
         todayMinutes: todayProductiveMinutes,
@@ -738,75 +807,277 @@ portalRouter.put('/my-time/screen-time', async (req, res) => {
     const authUser = await resolveAuthUser(req);
     if (!authUser) return res.status(401).json({ error: 'Unauthorized' });
 
-    const requestedDate = String(req.body?.recordDate || getDateStr(0));
-    const recordDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ? requestedDate : getDateStr(0);
+    const parsed = screenTimeUpsertSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'স্ক্রিন টাইম তথ্য সঠিক নয়।' });
+    }
 
+    const recordDate = parsed.data.recordDate || getDateStr(0);
     if (!isValidScreenTimeDateForMember(recordDate)) {
       return res.status(400).json({ error: 'গত ৭ দিন থেকে আজ পর্যন্ত তারিখের স্ক্রিন টাইম আপডেট করা যাবে।' });
     }
 
-    const rawMinutes = Number(req.body?.minutes);
-    if (!Number.isFinite(rawMinutes) || rawMinutes < 0 || rawMinutes > 1440) {
-      return res.status(400).json({ error: 'দৈনিক স্ক্রিন টাইম ০ থেকে ১৪৪০ মিনিটের (২৪ ঘণ্টা) মধ্যে হতে হবে।' });
+    const result = await saveScreenTimeWithPrecedence({
+      memberAccountId: authUser.userId,
+      contactId: authUser.contactId,
+      recordDate,
+      minutes: parsed.data.minutes,
+      dataSource: parsed.data.dataSource,
+      sourceDetail: parsed.data.sourceDetail ?? null,
+      pickups: parsed.data.pickups ?? null,
+      categories: parsed.data.categories ?? null,
+      topApps: parsed.data.topApps?.map((a) => ({
+        appName: a.appName,
+        packageName: a.packageName ?? null,
+        minutes: a.minutes,
+        category: a.category ?? 'other',
+      })) ?? null,
+      confidence: parsed.data.confidence ?? null,
+      note: parsed.data.note,
+    });
+
+    if (!result.skippedByPrecedence && authUser.contactId) {
+      recomputeCareForContact(authUser.contactId, { allowAiRefinement: false }).catch(() => {});
     }
-    const minutes = Math.round(rawMinutes);
 
-    const allowedSources = ['manual', 'android_usage_access', 'ios_screen_time', 'companion_sync'] as const;
-    const dataSource = allowedSources.includes(req.body?.dataSource)
-      ? req.body.dataSource
-      : 'manual';
-    const note = req.body?.note !== undefined ? (req.body.note ? String(req.body.note).trim().slice(0, 300) : null) : undefined;
+    res.json({
+      record: result.record,
+      skippedByPrecedence: result.skippedByPrecedence,
+      existingSource: result.existingSource,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
-    const shareRows = await db
-      .select()
-      .from(memberSharingSettings)
-      .where(eq(memberSharingSettings.memberAccountId, authUser.userId));
-    const isSharingScreenTimeNow = Boolean(
-      shareRows[0]?.monitoringEnabled && shareRows[0]?.shareScreenTime
-    );
+// Screenshot Import: Extract preview via Gemini Vision WITHOUT auto-saving
+portalRouter.post('/my-time/screenshot', aiLimiter, (req, res, next) => {
+  screenshotUpload.single('screenshot')(req, res, (err: any) => {
+    if (err) {
+      return res.status(400).json({ error: err.message || 'ছবি আপলোডে সমস্যা হয়েছে।' });
+    }
+    next();
+  });
+}, async (req, res) => {
+  try {
+    await ensureAiTables();
+    const authUser = await resolveAuthUser(req);
+    if (!authUser) return res.status(401).json({ error: 'Unauthorized' });
 
-    const existing = await db
+    let imgBuffer: Buffer | null = req.file?.buffer || null;
+    let mimeType = req.file?.mimetype || 'image/png';
+
+    if (!imgBuffer && typeof req.body?.base64 === 'string') {
+      const cleaned = req.body.base64.replace(/^data:[^;]+;base64,/, '');
+      if (cleaned.length > 0 && cleaned.length < 7_000_000) {
+        imgBuffer = Buffer.from(cleaned, 'base64');
+        mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType : 'image/png';
+      }
+    }
+
+    if (!imgBuffer || imgBuffer.length < 64) {
+      return res.status(400).json({ error: 'স্ক্রিনশট ছবি প্রদান করুন (PNG, JPEG বা WebP)।' });
+    }
+
+    const todayDhaka = getDateStr(0);
+    const extraction = await extractScreenTimeFromScreenshot({
+      buffer: imgBuffer,
+      mimeType,
+      defaultDate: todayDhaka,
+    });
+
+    const targetDate =
+      extraction.recordDate && isValidScreenTimeDateForMember(extraction.recordDate)
+        ? extraction.recordDate
+        : todayDhaka;
+
+    const existingRows = await db
       .select()
       .from(memberScreenTimeRecords)
       .where(
         and(
           eq(memberScreenTimeRecords.memberAccountId, authUser.userId),
-          eq(memberScreenTimeRecords.recordDate, recordDate)
+          eq(memberScreenTimeRecords.recordDate, targetDate)
+        )
+      );
+    const existing = existingRows[0] || null;
+    const wouldBeBlockedByPrecedence = Boolean(
+      existing && getScreenTimeSourceRank('screenshot') < getScreenTimeSourceRank(existing.dataSource)
+    );
+
+    res.json({
+      preview: {
+        ...extraction,
+        recordDate: targetDate,
+        existingSource: existing?.dataSource || null,
+        wouldBeBlockedByPrecedence,
+      },
+      saved: false,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'স্ক্রিনশট বিশ্লেষণ করা যায়নি।' });
+  }
+});
+
+// Android Companion App Sync Endpoint (Aggregate stats ONLY, Bearer JWT)
+portalRouter.post('/my-time/sync', async (req, res) => {
+  try {
+    await ensureAiTables();
+    const authUser = await resolveAuthUser(req);
+    if (!authUser) return res.status(401).json({ error: 'Unauthorized' });
+
+    const parsed = companionSyncSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'অবৈধ কম্প্যানিয়ন ডেটা।' });
+    }
+
+    const recordDate = parsed.data.recordDate || getDateStr(0);
+    if (!isValidScreenTimeDateForMember(recordDate)) {
+      return res.status(400).json({ error: 'গত ৭ দিন থেকে আজ পর্যন্ত তারিখের ডেটা সিংক করা যাবে।' });
+    }
+
+    const result = await saveScreenTimeWithPrecedence({
+      memberAccountId: authUser.userId,
+      contactId: authUser.contactId,
+      recordDate,
+      minutes: parsed.data.minutes,
+      dataSource: 'companion_sync',
+      sourceDetail: parsed.data.sourceDetail || 'android_usage_stats_v1',
+      pickups: parsed.data.pickups ?? null,
+      categories: parsed.data.categories ?? null,
+      topApps: parsed.data.topApps?.map((a) => ({
+        appName: a.appName,
+        packageName: a.packageName ?? null,
+        minutes: a.minutes,
+        category: a.category ?? 'other',
+      })) ?? null,
+      confidence: 1.0,
+    });
+
+    if (!result.skippedByPrecedence && authUser.contactId) {
+      recomputeCareForContact(authUser.contactId, { allowAiRefinement: false }).catch(() => {});
+    }
+
+    res.json({
+      record: result.record,
+      skippedByPrecedence: result.skippedByPrecedence,
+      syncedAt: new Date().toISOString(),
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// In-App Portal Usage Heartbeat (Page Visibility + Idle Guard tracked client-side)
+portalRouter.post('/my-time/usage-heartbeat', async (req, res) => {
+  try {
+    await ensureAiTables();
+    const authUser = await resolveAuthUser(req);
+    if (!authUser) return res.status(401).json({ error: 'Unauthorized' });
+
+    const parsed = usageHeartbeatSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'অবৈধ হার্টবিট ডেটা।' });
+    }
+
+    const sessionDate = parsed.data.sessionDate || getDateStr(0);
+    if (!isDateEditableForMember(sessionDate)) {
+      return res.status(400).json({ error: 'শুধুমাত্র আজ বা গতকালের সেশন আপডেট করা যাবে।' });
+    }
+
+    const delta = Math.min(120, Math.max(1, Math.round(parsed.data.deltaSeconds)));
+    const existing = await db
+      .select()
+      .from(usageSessions)
+      .where(
+        and(
+          eq(usageSessions.memberAccountId, authUser.userId),
+          eq(usageSessions.sessionDate, sessionDate)
         )
       );
 
     let saved;
     if (existing.length > 0) {
-      const updateObj: any = {
-        minutes,
-        dataSource,
-        wasSharedAtSubmit: existing[0].wasSharedAtSubmit || isSharingScreenTimeNow,
-        updatedAt: new Date(),
-      };
-      if (note !== undefined) updateObj.note = note;
+      const nextSeconds = Math.min(86400, (Number(existing[0].activeSeconds) || 0) + delta);
       const updated = await db
-        .update(memberScreenTimeRecords)
-        .set(updateObj)
-        .where(eq(memberScreenTimeRecords.id, existing[0].id))
+        .update(usageSessions)
+        .set({
+          activeSeconds: nextSeconds,
+          lastHeartbeatAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(usageSessions.id, existing[0].id))
         .returning();
       saved = updated[0];
     } else {
       const inserted = await db
-        .insert(memberScreenTimeRecords)
+        .insert(usageSessions)
         .values({
           memberAccountId: authUser.userId,
-          contactId: authUser.contactId,
-          recordDate,
-          minutes,
-          dataSource,
-          wasSharedAtSubmit: isSharingScreenTimeNow,
-          note: note ?? null,
+          sessionDate,
+          activeSeconds: delta,
+          lastHeartbeatAt: new Date(),
         })
         .returning();
       saved = inserted[0];
     }
 
-    res.json({ record: saved });
+    res.json({
+      sessionDate: saved.sessionDate,
+      activeSeconds: saved.activeSeconds,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Member Self-Service Data Delete ("আমার ডেটা মুছুন")
+portalRouter.delete('/my-time/data', async (req, res) => {
+  try {
+    await ensureAiTables();
+    const authUser = await resolveAuthUser(req);
+    if (!authUser) return res.status(401).json({ error: 'Unauthorized' });
+
+    const scope = req.query.scope === 'screen_time' || req.query.scope === 'in_app' ? req.query.scope : 'all';
+
+    let deletedScreen = 0;
+    let deletedLogs = 0;
+    let deletedSessions = 0;
+
+    if (scope === 'all' || scope === 'screen_time') {
+      const delRecs = await db
+        .delete(memberScreenTimeRecords)
+        .where(eq(memberScreenTimeRecords.memberAccountId, authUser.userId))
+        .returning({ id: memberScreenTimeRecords.id });
+      const delLogs = await db
+        .delete(memberScreenTimeLog)
+        .where(eq(memberScreenTimeLog.memberAccountId, authUser.userId))
+        .returning({ id: memberScreenTimeLog.id });
+      deletedScreen = delRecs.length;
+      deletedLogs = delLogs.length;
+    }
+
+    if (scope === 'all' || scope === 'in_app') {
+      const delSess = await db
+        .delete(usageSessions)
+        .where(eq(usageSessions.memberAccountId, authUser.userId))
+        .returning({ id: usageSessions.id });
+      deletedSessions = delSess.length;
+    }
+
+    if (authUser.contactId) {
+      recomputeCareForContact(authUser.contactId, { allowAiRefinement: false }).catch(() => {});
+    }
+
+    res.json({
+      success: true,
+      scope,
+      deleted: {
+        screenTimeRecords: deletedScreen,
+        screenTimeLogs: deletedLogs,
+        usageSessions: deletedSessions,
+      },
+    });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -893,6 +1164,7 @@ portalRouter.get('/my-home/overview', async (req, res) => {
       shareWeeklySummary: false,
       shareProductiveTime: false,
       shareScreenTime: false,
+      screenTimeDetail: 'total',
       updatedAt: new Date(),
     };
 
@@ -1205,6 +1477,7 @@ portalRouter.get('/my-track/sharing', async (req, res) => {
       shareWeeklySummary: false,
       shareProductiveTime: false,
       shareScreenTime: false,
+      screenTimeDetail: 'total',
       updatedAt: new Date(),
     };
 
@@ -1244,6 +1517,11 @@ portalRouter.put('/my-track/sharing', async (req, res) => {
     const authUser = await resolveAuthUser(req);
     if (!authUser) return res.status(401).json({ error: 'Unauthorized' });
 
+    const parsedBody = sharingUpdateSchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      return res.status(400).json({ error: 'অবৈধ শেয়ারিং সেটিংস।' });
+    }
+
     const existingRows = await db
       .select()
       .from(memberSharingSettings)
@@ -1257,33 +1535,39 @@ portalRouter.put('/my-track/sharing', async (req, res) => {
       shareWeeklySummary: false,
       shareProductiveTime: false,
       shareScreenTime: false,
+      screenTimeDetail: 'total',
     };
 
+    const body = parsedBody.data;
     const nextState = {
       monitoringEnabled:
-        req.body?.monitoringEnabled !== undefined ? Boolean(req.body.monitoringEnabled) : beforeState.monitoringEnabled,
+        body.monitoringEnabled !== undefined ? Boolean(body.monitoringEnabled) : beforeState.monitoringEnabled,
       shareDailyAmal:
-        req.body?.shareDailyAmal !== undefined ? Boolean(req.body.shareDailyAmal) : beforeState.shareDailyAmal,
+        body.shareDailyAmal !== undefined ? Boolean(body.shareDailyAmal) : beforeState.shareDailyAmal,
       shareDawahActivities:
-        req.body?.shareDawahActivities !== undefined
-          ? Boolean(req.body.shareDawahActivities)
+        body.shareDawahActivities !== undefined
+          ? Boolean(body.shareDawahActivities)
           : beforeState.shareDawahActivities,
       sharePersonalNotes:
-        req.body?.sharePersonalNotes !== undefined
-          ? Boolean(req.body.sharePersonalNotes)
+        body.sharePersonalNotes !== undefined
+          ? Boolean(body.sharePersonalNotes)
           : beforeState.sharePersonalNotes,
       shareWeeklySummary:
-        req.body?.shareWeeklySummary !== undefined
-          ? Boolean(req.body.shareWeeklySummary)
+        body.shareWeeklySummary !== undefined
+          ? Boolean(body.shareWeeklySummary)
           : beforeState.shareWeeklySummary,
       shareProductiveTime:
-        req.body?.shareProductiveTime !== undefined
-          ? Boolean(req.body.shareProductiveTime)
+        body.shareProductiveTime !== undefined
+          ? Boolean(body.shareProductiveTime)
           : beforeState.shareProductiveTime,
       shareScreenTime:
-        req.body?.shareScreenTime !== undefined
-          ? Boolean(req.body.shareScreenTime)
+        body.shareScreenTime !== undefined
+          ? Boolean(body.shareScreenTime)
           : beforeState.shareScreenTime,
+      screenTimeDetail:
+        body.screenTimeDetail !== undefined
+          ? body.screenTimeDetail
+          : normalizeScreenTimeDetail((beforeState as any).screenTimeDetail),
     };
 
     let saved;
@@ -1465,9 +1749,12 @@ portalRouter.get('/monitoring/overview', async (req, res) => {
         const productiveMinutes = share?.shareProductiveTime
           ? computeProductiveMinutes(r.items || {}, r.itemMinutes || {})
           : null;
-        const screenTimeMinutes = share?.shareScreenTime
-          ? (allScreenRows.find((s) => s.memberAccountId === r.memberAccountId && s.recordDate === r.reportDate)?.minutes ?? null)
-          : null;
+        const matchedScreenRow =
+          share?.monitoringEnabled && share?.shareScreenTime
+            ? allScreenRows.find((s) => s.memberAccountId === r.memberAccountId && s.recordDate === r.reportDate) || null
+            : null;
+        const detailLevel = normalizeScreenTimeDetail((share as any)?.screenTimeDetail);
+        const filteredScreen = matchedScreenRow ? filterScreenTimeByConsent(matchedScreenRow, detailLevel) : null;
         return {
           id: r.id,
           reportDate: r.reportDate,
@@ -1479,7 +1766,12 @@ portalRouter.get('/monitoring/overview', async (req, res) => {
           completedCount: checkedCount,
           totalCount: tItems.length,
           productiveMinutes,
-          screenTimeMinutes,
+          screenTimeMinutes: filteredScreen ? filteredScreen.minutes : null,
+          screenTimeDetail: filteredScreen ? detailLevel : null,
+          screenTimeCategories:
+            filteredScreen && detailLevel !== 'total' ? (filteredScreen as any).categories ?? null : null,
+          screenTimeTopApps:
+            filteredScreen && detailLevel === 'apps' ? (filteredScreen as any).topApps ?? null : null,
           note: share?.sharePersonalNotes ? r.note : null,
           isToday: r.reportDate === today,
         };

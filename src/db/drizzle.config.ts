@@ -5,7 +5,15 @@ export default defineConfig({
   schema: './src/db/schema.ts',
   out: './drizzle',
   dialect: 'postgresql',
-  dbCredentials: {
-    url: process.env.DATABASE_URL as string,
-  },
+  dbCredentials: process.env.SQL_HOST
+    ? {
+        host: process.env.SQL_HOST,
+        user: process.env.SQL_ADMIN_USER || process.env.SQL_USER || 'ai_studio_admin',
+        password: process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD || '',
+        database: process.env.SQL_DB_NAME || 'postgres',
+        ssl: false,
+      }
+    : {
+        url: process.env.DATABASE_URL as string,
+      },
 });
