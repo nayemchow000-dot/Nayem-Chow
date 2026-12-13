@@ -75,7 +75,7 @@ export const createPool = () => {
 const pool = createPool();
 export const db = drizzle(pool, { schema });
 
-export const DEFAULT_BRAND_LOGO_URL = '/assets/aistudio/e2e2df32-f624-464c-bbf2-dd5e68b4722a_268f824d.jpg';
+export const DEFAULT_BRAND_LOGO_URL = '/brand-logo.jpg';
 
 const INITIAL_TRACKER_ITEMS: Array<{ key: string; banglaLabel: string; group: 'amal' | 'dawah'; displayOrder: number }> = [
   { key: 'salah_5_jamaah', banglaLabel: '৫ ওয়াক্ত সালাত জামাতে আদায়', group: 'amal', displayOrder: 1 },
@@ -104,6 +104,8 @@ export const ensureAiTables = async () => {
     `ALTER TABLE observations ADD COLUMN IF NOT EXISTS source text DEFAULT 'admin'`,
     `ALTER TABLE observations ADD COLUMN IF NOT EXISTS source_voice_entry_id uuid`,
     `ALTER TABLE member_accounts ADD COLUMN IF NOT EXISTS permissions jsonb DEFAULT '{}'::jsonb`,
+    `ALTER TABLE member_accounts ADD COLUMN IF NOT EXISTS theme_preference text`,
+    `ALTER TABLE member_accounts ADD COLUMN IF NOT EXISTS text_scale text`,
     `ALTER TABLE branding_settings ADD COLUMN IF NOT EXISTS feature_my_dawah_track boolean DEFAULT true`,
     `ALTER TABLE branding_settings ADD COLUMN IF NOT EXISTS feature_care_radar boolean DEFAULT true`,
     `ALTER TABLE branding_settings ADD COLUMN IF NOT EXISTS care_no_contact_soon_days integer DEFAULT 7`,
@@ -253,6 +255,20 @@ export const ensureAiTables = async () => {
       updated_at timestamp NOT NULL DEFAULT now()
     )`,
     `CREATE UNIQUE INDEX IF NOT EXISTS member_screen_time_acc_date_idx ON member_screen_time_records(member_account_id, record_date)`,
+    `CREATE TABLE IF NOT EXISTS voice_command_logs (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id uuid NOT NULL REFERENCES member_accounts(id) ON DELETE CASCADE,
+      user_role text NOT NULL,
+      transcript text NOT NULL,
+      intent text NOT NULL,
+      entities jsonb NOT NULL DEFAULT '{}'::jsonb,
+      confidence integer NOT NULL DEFAULT 0,
+      status text NOT NULL DEFAULT 'pending_confirm',
+      error text,
+      latency_ms integer NOT NULL DEFAULT 0,
+      undo_payload jsonb,
+      created_at timestamp NOT NULL DEFAULT now()
+    )`,
   ];
 
   for (const sql of statements) {
@@ -291,16 +307,25 @@ export const ensureAiTables = async () => {
       );
     } else {
       const row = brandRes.rows[0];
-      const isLegacyPng = typeof row.primary_logo === 'string' && row.primary_logo.startsWith('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAfQ');
-      if (!row.primary_logo || isLegacyPng) {
+      const legacyAistudioLogo = '/assets/aistudio/e2e2df32-f624-464c-bbf2-dd5e68b4722a_268f824d.jpg';
+      const isLegacyPrimary =
+        !row.primary_logo ||
+        (typeof row.primary_logo === 'string' &&
+          (row.primary_logo.startsWith('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAfQ') ||
+            row.primary_logo === legacyAistudioLogo));
+      const needsSync =
+        isLegacyPrimary ||
+        row.mobile_logo === legacyAistudioLogo ||
+        row.favicon === legacyAistudioLogo;
+      if (needsSync) {
         await pool.query(
           `UPDATE branding_settings
-           SET primary_logo = $1,
-               mobile_logo = CASE WHEN mobile_logo IS NULL OR mobile_logo = '' OR mobile_logo LIKE 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAfQ%' THEN $1 ELSE mobile_logo END,
-               favicon = CASE WHEN favicon IS NULL OR favicon = '' OR favicon LIKE 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAfQ%' THEN $1 ELSE favicon END,
+           SET primary_logo = CASE WHEN primary_logo IS NULL OR primary_logo = '' OR primary_logo LIKE 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAfQ%' OR primary_logo = $2 THEN $1 ELSE primary_logo END,
+               mobile_logo = CASE WHEN mobile_logo IS NULL OR mobile_logo = '' OR mobile_logo LIKE 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAfQ%' OR mobile_logo = $2 THEN $1 ELSE mobile_logo END,
+               favicon = CASE WHEN favicon IS NULL OR favicon = '' OR favicon LIKE 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAfQ%' OR favicon = $2 THEN $1 ELSE favicon END,
                updated_at = now()
            WHERE id = 1`,
-          [DEFAULT_BRAND_LOGO_URL]
+          [DEFAULT_BRAND_LOGO_URL, legacyAistudioLogo]
         );
       }
     }

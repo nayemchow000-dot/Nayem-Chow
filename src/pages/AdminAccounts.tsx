@@ -179,11 +179,11 @@ export default function AdminAccounts() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <span className="eyebrow">ACCOUNT GOVERNANCE</span>
-          <h1 className="text-2xl sm:text-3xl font-serif italic text-[#EDF4F0] flex items-center gap-2.5 mt-1">
-            <ShieldCheck className="w-6 h-6 text-[#34D399]" />
+          <h1 className="text-2xl sm:text-3xl font-serif italic text-text flex items-center gap-2.5 mt-1">
+            <ShieldCheck className="w-6 h-6 text-accent" />
             মেম্বার অ্যাকাউন্ট, দায়িত্বশীল ও সিকিউরিটি
           </h1>
-          <p className="text-xs sm:text-sm text-[#8EA39A] mt-1">
+          <p className="text-xs sm:text-sm text-muted mt-1">
             সদস্যের অ্যাকাউন্ট, দায়িত্বশীল রোল, পারমিশন এবং নির্দিষ্ট সদস্য নির্ধারণ করুন
           </p>
         </div>
@@ -201,33 +201,33 @@ export default function AdminAccounts() {
       {/* Stats Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
         <div className="glass rounded-[20px] p-4">
-          <div className="text-xs text-[#8EA39A]">মোট অ্যাকাউন্ট</div>
-          <div className="text-2xl font-serif italic text-[#EDF4F0] mt-1 tabular-nums">{accounts.length}</div>
+          <div className="text-xs text-muted">মোট অ্যাকাউন্ট</div>
+          <div className="text-2xl font-serif italic text-text mt-1 tabular-nums">{accounts.length}</div>
         </div>
         <div className="glass rounded-[20px] p-4">
-          <div className="text-xs text-[#8EA39A]">অ্যাডমিন (Admin)</div>
-          <div className="text-2xl font-serif italic text-[#34D399] mt-1 tabular-nums">{totalAdmins}</div>
+          <div className="text-xs text-muted">অ্যাডমিন (Admin)</div>
+          <div className="text-2xl font-serif italic text-accent mt-1 tabular-nums">{totalAdmins}</div>
         </div>
         <div className="glass rounded-[20px] p-4">
-          <div className="text-xs text-[#8EA39A]">দায়িত্বশীল (Responsible)</div>
-          <div className="text-2xl font-serif italic text-[#F4A85E] mt-1 tabular-nums">{totalResponsibles}</div>
+          <div className="text-xs text-muted">দায়িত্বশীল (Responsible)</div>
+          <div className="text-2xl font-serif italic text-soon mt-1 tabular-nums">{totalResponsibles}</div>
         </div>
         <div className="glass rounded-[20px] p-4">
-          <div className="text-xs text-[#8EA39A]">পাবলিক প্রোফাইল</div>
-          <div className="text-2xl font-serif italic text-[#B6F5D8] mt-1 tabular-nums">{totalPublic}</div>
+          <div className="text-xs text-muted">পাবলিক প্রোফাইল</div>
+          <div className="text-2xl font-serif italic text-accent-strong mt-1 tabular-nums">{totalPublic}</div>
         </div>
       </div>
 
       {/* Search & Filters */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5D726A]" />
+          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" />
           <input
             type="text"
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="নাম, ফোন বা ইউজারনেম দিয়ে খুঁজুন..."
-            className="w-full pl-10 pr-4 py-2.5 forest-input rounded-xl text-xs placeholder-[#5D726A]"
+            className="w-full pl-10 pr-4 py-2.5 forest-input rounded-xl text-xs placeholder-faint"
           />
         </div>
 
@@ -239,8 +239,8 @@ export default function AdminAccounts() {
               onClick={() => setFilterRole(role)}
               className={`px-3.5 py-2 rounded-xl text-xs font-medium transition-colors border ${
                 filterRole === role
-                  ? 'bg-[#34D399]/18 text-[#B6F5D8] border-[#34D399]/40'
-                  : 'glass-2 text-[#8EA39A] hover:text-[#EDF4F0]'
+                  ? 'bg-accent/18 text-accent-strong border-accent/40'
+                  : 'glass-2 text-muted hover:text-text'
               }`}
             >
               {role === 'all' ? 'সকল' : role === 'admin' ? 'অ্যাডমিন' : role === 'responsible' ? 'দায়িত্বশীল' : 'মেম্বার'}
@@ -252,19 +252,19 @@ export default function AdminAccounts() {
       {/* Accounts List */}
       <div className="glass rounded-[22px] overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-xs text-[#8EA39A] flex items-center justify-center gap-2">
-            <RefreshCw className="w-4 h-4 animate-spin text-[#34D399]" />
+          <div className="p-8 text-center text-xs text-muted flex items-center justify-center gap-2">
+            <RefreshCw className="w-4 h-4 animate-spin text-accent" />
             <span>অ্যাকাউন্ট তালিকা লোড হচ্ছে...</span>
           </div>
         ) : filtered.length === 0 ? (
-          <div className="p-8 text-center text-xs text-[#8EA39A]">
+          <div className="p-8 text-center text-xs text-muted">
             কোনো অ্যাকাউন্ট পাওয়া যায়নি।
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead>
-                <tr className="bg-white/[0.03] border-b border-white/[0.08] text-[#8EA39A] font-semibold">
+                <tr className="bg-surface-1 border-b border-white/[0.08] text-muted font-semibold">
                   <th className="py-3.5 px-4">মেম্বার / ইউজারনেম</th>
                   <th className="py-3.5 px-4">ফোন ও এলাকা</th>
                   <th className="py-3.5 px-4 text-center">রোল (Role)</th>
@@ -277,34 +277,34 @@ export default function AdminAccounts() {
                 {filtered.map(acc => {
                   const assignedCnt = assignedCountByAcc.get(acc.id) || 0;
                   return (
-                    <tr key={acc.id} className="hover:bg-white/[0.03] transition-colors">
+                    <tr key={acc.id} className="hover:bg-surface-1 transition-colors">
                       <td className="py-3.5 px-4">
-                        <div className="font-semibold text-[#EDF4F0]">
+                        <div className="font-semibold text-text">
                           {acc.contact?.name || acc.username}
                         </div>
-                        <div className="text-[11px] text-[#8EA39A] font-mono">
+                        <div className="text-[11px] text-muted font-mono">
                           user: {acc.username}
                         </div>
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <div className="text-[#EDF4F0] font-mono tabular-nums">{acc.contact?.phone || '—'}</div>
-                        <div className="text-[11px] text-[#8EA39A]">{acc.contact?.area || '—'}</div>
+                        <div className="text-text font-mono tabular-nums">{acc.contact?.phone || '—'}</div>
+                        <div className="text-[11px] text-muted">{acc.contact?.area || '—'}</div>
                       </td>
 
                       <td className="py-3.5 px-4 text-center">
                         <div className="inline-flex flex-col items-center gap-1">
                           <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium ${
                             acc.role === 'admin'
-                              ? 'bg-[#34D399]/15 text-[#B6F5D8] border border-[#34D399]/35'
+                              ? 'bg-accent/15 text-accent-strong border border-accent/35'
                               : acc.role === 'responsible'
-                              ? 'bg-[#F4A85E]/15 text-[#F4A85E] border border-[#F4A85E]/35'
-                              : 'bg-white/[0.06] text-[#EDF4F0] border border-white/12'
+                              ? 'bg-soon/15 text-soon border border-soon/35'
+                              : 'bg-surface-2 text-text border border-line-1'
                           }`}>
                             {acc.role === 'admin' ? 'Admin' : acc.role === 'responsible' ? 'দায়িত্বশীল' : 'Member'}
                           </span>
                           {acc.role === 'responsible' && (
-                            <span className="text-[10px] text-[#8EA39A] font-mono tabular-nums">
+                            <span className="text-[10px] text-muted font-mono tabular-nums">
                               {assignedCnt} জন নির্ধারিত
                             </span>
                           )}
@@ -314,8 +314,8 @@ export default function AdminAccounts() {
                       <td className="py-3.5 px-4 text-center">
                         <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-medium ${
                           acc.isActive
-                            ? 'bg-[#34D399]/12 text-[#34D399] border border-[#34D399]/25'
-                            : 'bg-rose-500/15 text-rose-300 border border-rose-400/30'
+                            ? 'bg-accent/12 text-accent border border-accent/25'
+                            : 'bg-bad-soft text-bad border border-bad-line'
                         }`}>
                           {acc.isActive ? 'Active' : 'Disabled'}
                         </span>
@@ -328,8 +328,8 @@ export default function AdminAccounts() {
                           rel="noreferrer"
                           className={`inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-full transition-colors ${
                             acc.isPublic
-                              ? 'bg-[#34D399]/12 text-[#B6F5D8] hover:bg-[#34D399]/22 border border-[#34D399]/25'
-                              : 'bg-white/[0.05] text-[#8EA39A] hover:text-[#EDF4F0] border border-white/10'
+                              ? 'bg-accent/12 text-accent-strong hover:bg-accent/22 border border-accent/25'
+                              : 'bg-surface-1 text-muted hover:text-text border border-line-1'
                           }`}
                         >
                           {acc.isPublic ? <Globe className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
@@ -359,7 +359,7 @@ export default function AdminAccounts() {
                               setEditIsPublic(acc.isPublic);
                               setEditPassword('');
                             }}
-                            className="p-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[#8EA39A] hover:text-[#EDF4F0] transition-colors"
+                            className="p-1.5 rounded-lg bg-surface-2 hover:bg-surface-3 text-muted hover:text-text transition-colors"
                             title="সম্পাদনা, পারমিশন ও পাসওয়ার্ড রিসেট"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
@@ -368,7 +368,7 @@ export default function AdminAccounts() {
                             <button
                               type="button"
                               onClick={() => handleDelete(acc.id, acc.username)}
-                              className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 transition-colors"
+                              className="p-1.5 rounded-lg bg-bad-soft hover:bg-bad-soft text-bad transition-colors"
                               title="অ্যাকাউন্ট মুছুন"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -387,17 +387,17 @@ export default function AdminAccounts() {
 
       {/* Edit / Role / Permissions / Assigned Contacts Modal */}
       {editingAcc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim backdrop-blur-sm">
           <div className="glass-modal rounded-[22px] p-6 max-w-lg w-full max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-white/10">
-              <h3 className="font-semibold text-[#EDF4F0] flex items-center gap-2">
-                <Edit3 className="w-4 h-4 text-[#34D399]" />
+            <div className="flex items-center justify-between pb-3 mb-4 border-b border-line-1">
+              <h3 className="font-semibold text-text flex items-center gap-2">
+                <Edit3 className="w-4 h-4 text-accent" />
                 অ্যাকাউন্ট সম্পাদনা: {editingAcc.contact?.name || editingAcc.username}
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingAcc(null)}
-                className="text-[#8EA39A] hover:text-[#EDF4F0]"
+                className="text-muted hover:text-text"
               >
                 ✕
               </button>
@@ -405,7 +405,7 @@ export default function AdminAccounts() {
 
             <div className="space-y-4 text-xs">
               <div>
-                <label className="block text-[#8EA39A] mb-1.5">রোল (Role)</label>
+                <label className="block text-muted mb-1.5">রোল (Role)</label>
                 <div className="grid grid-cols-3 gap-2">
                   {(
                     [
@@ -420,8 +420,8 @@ export default function AdminAccounts() {
                       onClick={() => setEditRole(r.key)}
                       className={`py-2 rounded-xl border text-center font-medium transition-colors ${
                         editRole === r.key
-                          ? 'bg-[#34D399]/15 text-[#B6F5D8] border-[#34D399]/40'
-                          : 'glass-2 text-[#8EA39A]'
+                          ? 'bg-accent/15 text-accent-strong border-accent/40'
+                          : 'glass-2 text-muted'
                       }`}
                     >
                       {r.label}
@@ -433,19 +433,19 @@ export default function AdminAccounts() {
               {editRole === 'responsible' && (
                 <>
                   <div className="p-3.5 rounded-2xl glass-2 space-y-2.5">
-                    <div className="font-semibold text-[#F4A85E]">দায়িত্বশীল পারমিশন (Permissions)</div>
+                    <div className="font-semibold text-soon">দায়িত্বশীল পারমিশন (Permissions)</div>
                     {[
                       { key: 'viewAssignedMembers' as const, label: 'নির্ধারিত সদস্যদের দেখতে পারবে' },
                       { key: 'logDawahForOthers' as const, label: 'অন্যের দাওয়াহ ও ফলো-আপ লগ করতে পারবে' },
                       { key: 'useVoiceUpdate' as const, label: 'AI ভয়েস নোট আপডেট ব্যবহার করতে পারবে' },
                     ].map((p) => (
                       <label key={p.key} className="flex items-center justify-between cursor-pointer">
-                        <span className="text-[#EDF4F0]/90">{p.label}</span>
+                        <span className="text-text/90">{p.label}</span>
                         <input
                           type="checkbox"
                           checked={Boolean(editPerms[p.key])}
                           onChange={(e) => setEditPerms((prev) => ({ ...prev, [p.key]: e.target.checked }))}
-                          className="w-4 h-4 accent-[#34D399]"
+                          className="w-4 h-4 accent-accent"
                         />
                       </label>
                     ))}
@@ -453,7 +453,7 @@ export default function AdminAccounts() {
 
                   <div className="p-3.5 rounded-2xl glass-2 space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-[#B6F5D8] flex items-center gap-1.5">
+                      <span className="font-semibold text-accent-strong flex items-center gap-1.5">
                         <Users className="w-3.5 h-3.5" />
                         নির্ধারিত সদস্য ({editAssignedIds.size} জন)
                       </span>
@@ -478,9 +478,9 @@ export default function AdminAccounts() {
                           return (
                             <label
                               key={c.id}
-                              className="flex items-center justify-between p-2 rounded-xl hover:bg-white/[0.04] cursor-pointer"
+                              className="flex items-center justify-between p-2 rounded-xl hover:bg-surface-1 cursor-pointer"
                             >
-                              <span className="truncate text-[#EDF4F0]/90">
+                              <span className="truncate text-text/90">
                                 {c.name} {c.area ? `(${c.area})` : ''}
                               </span>
                               <input
@@ -494,7 +494,7 @@ export default function AdminAccounts() {
                                     return next;
                                   });
                                 }}
-                                className="w-4 h-4 accent-[#34D399] shrink-0"
+                                className="w-4 h-4 accent-accent shrink-0"
                               />
                             </label>
                           );
@@ -505,7 +505,7 @@ export default function AdminAccounts() {
               )}
 
               <div>
-                <label className="block text-[#8EA39A] mb-1">
+                <label className="block text-muted mb-1">
                   পাসওয়ার্ড রিসেট করুন (খালি রাখলে আগের পাসওয়ার্ড থাকবে)
                 </label>
                 <input
@@ -518,31 +518,31 @@ export default function AdminAccounts() {
               </div>
 
               <div className="flex items-center justify-between p-3 rounded-xl glass-2">
-                <span className="text-[#EDF4F0]">অ্যাকাউন্ট অ্যাক্টিভ রাখুন</span>
+                <span className="text-text">অ্যাকাউন্ট অ্যাক্টিভ রাখুন</span>
                 <input
                   type="checkbox"
                   checked={editIsActive}
                   onChange={e => setEditIsActive(e.target.checked)}
-                  className="w-4 h-4 rounded accent-[#34D399]"
+                  className="w-4 h-4 rounded accent-accent"
                 />
               </div>
 
               <div className="flex items-center justify-between p-3 rounded-xl glass-2">
-                <span className="text-[#EDF4F0]">পাবলিক প্রোফাইল সক্রিয় রাখুন</span>
+                <span className="text-text">পাবলিক প্রোফাইল সক্রিয় রাখুন</span>
                 <input
                   type="checkbox"
                   checked={editIsPublic}
                   onChange={e => setEditIsPublic(e.target.checked)}
-                  className="w-4 h-4 rounded accent-[#34D399]"
+                  className="w-4 h-4 rounded accent-accent"
                 />
               </div>
             </div>
 
-            <div className="pt-5 mt-4 border-t border-white/10 flex justify-end gap-2">
+            <div className="pt-5 mt-4 border-t border-line-1 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setEditingAcc(null)}
-                className="px-4 py-2 rounded-xl border border-white/15 bg-white/[0.05] hover:bg-white/[0.1] text-[#EDF4F0] text-xs"
+                className="px-4 py-2 rounded-xl border border-line-2 bg-surface-1 hover:bg-surface-2 text-text text-xs"
               >
                 বাতিল
               </button>
@@ -561,31 +561,31 @@ export default function AdminAccounts() {
 
       {/* Create Account Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim backdrop-blur-sm">
           <div className="glass-modal rounded-[22px] p-6 max-w-md w-full">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-white/10">
-              <h3 className="font-semibold text-[#EDF4F0] flex items-center gap-2">
-                <Plus className="w-4 h-4 text-[#34D399]" />
+            <div className="flex items-center justify-between pb-3 mb-4 border-b border-line-1">
+              <h3 className="font-semibold text-text flex items-center gap-2">
+                <Plus className="w-4 h-4 text-accent" />
                 নতুন মেম্বার অ্যাকাউন্ট তৈরি
               </h3>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="text-[#8EA39A] hover:text-[#EDF4F0]"
+                className="text-muted hover:text-text"
               >
                 ✕
               </button>
             </div>
 
             {createError && (
-              <div className="p-3 mb-4 rounded-xl bg-rose-500/15 border border-rose-400/35 text-rose-300 text-xs">
+              <div className="p-3 mb-4 rounded-xl bg-bad-soft border border-bad-line text-bad text-xs">
                 {createError}
               </div>
             )}
 
             <form onSubmit={handleCreate} className="space-y-3 text-xs">
               <div>
-                <label className="block text-[#8EA39A] mb-1">ইউজারনেম বা ফোন নম্বর</label>
+                <label className="block text-muted mb-1">ইউজারনেম বা ফোন নম্বর</label>
                 <input
                   type="text"
                   value={newUsername}
@@ -597,7 +597,7 @@ export default function AdminAccounts() {
               </div>
 
               <div>
-                <label className="block text-[#8EA39A] mb-1">পাসওয়ার্ড</label>
+                <label className="block text-muted mb-1">পাসওয়ার্ড</label>
                 <input
                   type="text"
                   value={newPassword}
@@ -609,33 +609,33 @@ export default function AdminAccounts() {
               </div>
 
               <div>
-                <label className="block text-[#8EA39A] mb-1">রোল (Role)</label>
+                <label className="block text-muted mb-1">রোল (Role)</label>
                 <select
                   value={newRole}
                   onChange={e => setNewRole(e.target.value as UserRole)}
                   className="w-full px-3 py-2 forest-input rounded-xl"
                 >
-                  <option value="member" className="bg-[#0A1210]">সাধারণ মেম্বার (Member)</option>
-                  <option value="responsible" className="bg-[#0A1210]">দায়িত্বশীল (Responsible)</option>
-                  <option value="admin" className="bg-[#0A1210]">অ্যাডমিন (Admin)</option>
+                  <option value="member" className="bg-surface-solid">সাধারণ মেম্বার (Member)</option>
+                  <option value="responsible" className="bg-surface-solid">দায়িত্বশীল (Responsible)</option>
+                  <option value="admin" className="bg-surface-solid">অ্যাডমিন (Admin)</option>
                 </select>
               </div>
 
               {newRole === 'responsible' && (
                 <div className="p-3 rounded-xl glass-2 space-y-2">
-                  <div className="text-[#F4A85E] font-medium">দায়িত্বশীল পারমিশন</div>
+                  <div className="text-soon font-medium">দায়িত্বশীল পারমিশন</div>
                   {[
                     { key: 'viewAssignedMembers' as const, label: 'নির্ধারিত সদস্য দেখতে পারবে' },
                     { key: 'logDawahForOthers' as const, label: 'অন্যের দাওয়াহ লগ করতে পারবে' },
                     { key: 'useVoiceUpdate' as const, label: 'ভয়েস নোট আপডেট ব্যবহার করতে পারবে' },
                   ].map((p) => (
                     <label key={p.key} className="flex items-center justify-between cursor-pointer">
-                      <span className="text-[#EDF4F0]/85">{p.label}</span>
+                      <span className="text-text/85">{p.label}</span>
                       <input
                         type="checkbox"
                         checked={Boolean(newPerms[p.key])}
                         onChange={(e) => setNewPerms((prev) => ({ ...prev, [p.key]: e.target.checked }))}
-                        className="w-4 h-4 accent-[#34D399]"
+                        className="w-4 h-4 accent-accent"
                       />
                     </label>
                   ))}
@@ -646,7 +646,7 @@ export default function AdminAccounts() {
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="px-4 py-2 rounded-xl border border-white/15 bg-white/[0.05] hover:bg-white/[0.1] text-[#EDF4F0]"
+                  className="px-4 py-2 rounded-xl border border-line-2 bg-surface-1 hover:bg-surface-2 text-text"
                 >
                   বাতিল
                 </button>

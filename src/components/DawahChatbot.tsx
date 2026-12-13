@@ -131,13 +131,13 @@ export default function DawahChatbot() {
       {isOpen ? (
         <div className="w-[calc(100vw-2rem)] sm:w-96 h-[520px] max-h-[80vh] glass-modal rounded-[22px] flex flex-col overflow-hidden">
           {/* Header */}
-          <div className="px-4 py-3.5 border-b border-white/10 bg-black/25 flex items-center justify-between gap-2">
+          <div className="px-4 py-3.5 border-b border-line-1 bg-surface-2 flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="text-sm font-semibold text-[#EDF4F0] flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#34D399] shrink-0" />
+              <div className="text-sm font-semibold text-text flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-accent shrink-0" />
                 <span className="truncate">দাওয়াহ AI সহায়ক</span>
               </div>
-              <div className="text-[11px] text-[#8EA39A] truncate">
+              <div className="text-[11px] text-muted truncate">
                 {modelMode === 'fast' ? 'দ্রুত মোড (Flash Lite)' : 'গভীর পরামর্শ মোড (Hydrogen)'}
               </div>
             </div>
@@ -145,16 +145,16 @@ export default function DawahChatbot() {
               <button
                 type="button"
                 onClick={() => setModelMode((m) => (m === 'standard' ? 'fast' : 'standard'))}
-                className="px-2.5 py-1 rounded-lg border border-white/15 bg-white/[0.04] text-[11px] text-[#EDF4F0] hover:bg-white/10 flex items-center gap-1 transition-colors"
+                className="px-2.5 py-1 rounded-lg border border-line-2 bg-surface-1 text-[11px] text-text hover:bg-surface-2 flex items-center gap-1 transition-colors"
                 title="Switch response speed"
               >
-                <Zap className="w-3 h-3 text-[#34D399]" />
+                <Zap className="w-3 h-3 text-accent" />
                 {modelMode === 'fast' ? 'Fast' : 'Deep'}
               </button>
               <button
                 type="button"
                 onClick={clearHistory}
-                className="p-1.5 text-[#8EA39A] hover:text-[#EDF4F0] rounded-lg hover:bg-white/10 transition-colors"
+                className="p-1.5 text-muted hover:text-text rounded-lg hover:bg-surface-2 transition-colors"
                 title="Clear conversation"
               >
                 <Trash2 className="w-4 h-4" />
@@ -162,7 +162,7 @@ export default function DawahChatbot() {
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="p-1.5 text-[#8EA39A] hover:text-[#EDF4F0] rounded-lg hover:bg-white/10 transition-colors"
+                className="p-1.5 text-muted hover:text-text rounded-lg hover:bg-surface-2 transition-colors"
                 aria-label="Close chat"
               >
                 <X className="w-4 h-4" />
@@ -171,7 +171,7 @@ export default function DawahChatbot() {
           </div>
 
           {/* Scrollable Message Thread */}
-          <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-black/20">
+          <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-surface-2">
             {messages.map((msg) => (
               <div
                 key={msg.id}
@@ -181,7 +181,7 @@ export default function DawahChatbot() {
                   className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap ${
                     msg.role === 'user'
                       ? 'forest-btn-primary'
-                      : 'glass-2 text-[#EDF4F0]'
+                      : 'glass-2 text-text'
                   }`}
                 >
                   {msg.text}
@@ -190,8 +190,8 @@ export default function DawahChatbot() {
             ))}
             {loading && (
               <div className="flex justify-start">
-                <div className="glass-2 rounded-2xl px-3.5 py-2.5 text-xs text-[#8EA39A] flex items-center gap-2">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#34D399]" />
+                <div className="glass-2 rounded-2xl px-3.5 py-2.5 text-xs text-muted flex items-center gap-2">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-accent" />
                   <span>চিন্তা করছে...</span>
                 </div>
               </div>
@@ -200,13 +200,13 @@ export default function DawahChatbot() {
 
           {/* Quick Prompts */}
           {messages.length <= 2 && (
-            <div className="px-3 py-2 border-t border-white/10 bg-black/20 flex gap-1.5 overflow-x-auto">
+            <div className="px-3 py-2 border-t border-line-1 bg-surface-2 flex gap-1.5 overflow-x-auto">
               {quickPrompts.map((p, idx) => (
                 <button
                   key={idx}
                   type="button"
                   onClick={() => sendMessage(p)}
-                  className="text-[11px] text-[#EDF4F0]/85 hover:text-[#B6F5D8] glass-2 hover:border-[#34D399]/35 rounded-lg px-2.5 py-1 whitespace-nowrap shrink-0 transition-colors"
+                  className="text-[11px] text-text/85 hover:text-accent-strong glass-2 hover:border-accent/35 rounded-lg px-2.5 py-1 whitespace-nowrap shrink-0 transition-colors"
                 >
                   {p}
                 </button>
@@ -220,14 +220,14 @@ export default function DawahChatbot() {
               e.preventDefault();
               sendMessage();
             }}
-            className="p-3 border-t border-white/10 bg-black/25 flex items-center gap-2"
+            className="p-3 border-t border-line-1 bg-surface-2 flex items-center gap-2"
           >
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="আপনার প্রশ্ন লিখুন..."
-              className="flex-1 h-10 rounded-xl forest-input px-3 text-xs sm:text-sm text-[#EDF4F0] placeholder:text-[#5D726A]"
+              className="flex-1 h-10 rounded-xl forest-input px-3 text-xs sm:text-sm text-text placeholder:text-faint"
             />
             <button
               type="submit"

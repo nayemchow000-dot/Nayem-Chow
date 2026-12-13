@@ -38,6 +38,7 @@ import {
   computeProductiveMinutes,
   sanitizeItemMinutes,
 } from './dhakaTime';
+import { aiLimiter, portalSettingsUpdateSchema } from './securityMiddleware';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -67,6 +68,10 @@ export const portalRouter = Router();
 portalRouter.get('/portal/settings', async (req, res) => {
   try {
     await ensureAiTables();
+    const authUser = await resolveAuthUser(req);
+    if (!authUser) {
+      return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
+    }
     const flags = await getPortalFeatureFlags();
     res.json(flags);
   } catch (err: any) {
@@ -78,8 +83,15 @@ portalRouter.put('/portal/settings', async (req, res) => {
   try {
     await ensureAiTables();
     const authUser = await resolveAuthUser(req);
-    if (!authUser || authUser.role !== 'admin') {
+    if (!authUser) {
+      return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
+    }
+    if (authUser.role !== 'admin') {
       return res.status(403).json({ error: 'Admin access required' });
+    }
+    const parsed = portalSettingsUpdateSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'অবৈধ সেটিংস।' });
     }
     const {
       featureMyDawahTrack,
@@ -87,21 +99,15 @@ portalRouter.put('/portal/settings', async (req, res) => {
       careNoContactSoonDays,
       careNoContactUrgentDays,
       careStalledStageDays,
-    } = req.body;
+    } = parsed.data;
 
     const existing = await db.select().from(brandingSettings).where(eq(brandingSettings.id, 1));
     const updatePayload: any = { updatedAt: new Date() };
-    if (typeof featureMyDawahTrack === 'boolean') updatePayload.featureMyDawahTrack = featureMyDawahTrack;
-    if (typeof featureCareRadar === 'boolean') updatePayload.featureCareRadar = featureCareRadar;
-    if (Number.isFinite(Number(careNoContactSoonDays))) {
-      updatePayload.careNoContactSoonDays = Math.max(1, Math.min(60, Math.round(Number(careNoContactSoonDays))));
-    }
-    if (Number.isFinite(Number(careNoContactUrgentDays))) {
-      updatePayload.careNoContactUrgentDays = Math.max(2, Math.min(90, Math.round(Number(careNoContactUrgentDays))));
-    }
-    if (Number.isFinite(Number(careStalledStageDays))) {
-      updatePayload.careStalledStageDays = Math.max(5, Math.min(180, Math.round(Number(careStalledStageDays))));
-    }
+    if (featureMyDawahTrack !== undefined) updatePayload.featureMyDawahTrack = featureMyDawahTrack;
+    if (featureCareRadar !== undefined) updatePayload.featureCareRadar = featureCareRadar;
+    if (careNoContactSoonDays !== undefined) updatePayload.careNoContactSoonDays = careNoContactSoonDays;
+    if (careNoContactUrgentDays !== undefined) updatePayload.careNoContactUrgentDays = careNoContactUrgentDays;
+    if (careStalledStageDays !== undefined) updatePayload.careStalledStageDays = careStalledStageDays;
 
     if (existing.length > 0) {
       await db.update(brandingSettings).set(updatePayload).where(eq(brandingSettings.id, 1));
@@ -997,7 +1003,7 @@ portalRouter.delete('/my-track/dawah-logs/:id', async (req, res) => {
 });
 
 // Member AI Voice Analysis for My Dawah Track (preview before user confirms)
-portalRouter.post('/my-track/analyze-voice', async (req, res) => {
+portalRouter.post('/my-track/analyze-voice', aiLimiter, async (req, res) => {
   try {
     await ensureAiTables();
     const flags = await getPortalFeatureFlags();
@@ -1686,19 +1692,20 @@ portalRouter.get('/care/members/:contactId', async (req, res) => {
   }
 });
 
-portalRouter.post('/care/members/:contactId/recompute', async (req, res) => {
+portalRouter.post('/care/members/:contactId/recompute', aiLimiter, async (req, res) => {
   try {
     await ensureAiTables();
     const authUser = await resolveAuthUser(req);
     if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'responsible')) {
       return res.status(403).json({ error: 'Access denied' });
     }
-    if (!UUID_REGEX.test(req.params.contactId)) return res.status(404).json({ error: 'Not found' });
-    const contactRows = await db.select().from(contacts).where(eq(contacts.id, req.params.contactId));
+    const contactId = String(req.params.contactId);
+    if (!UUID_REGEX.test(contactId)) return res.status(404).json({ error: 'Not found' });
+    const contactRows = await db.select().from(contacts).where(eq(contacts.id, contactId));
     if (contactRows.length === 0) return res.status(404).json({ error: 'Not found' });
     if (!canCareForContact(authUser, contactRows[0])) return res.status(403).json({ error: 'Access denied' });
 
-    const result = await recomputeCareForContact(req.params.contactId, { allowAiRefinement: true });
+    const result = await recomputeCareForContact(contactId, { allowAiRefinement: true });
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ error: err.message });

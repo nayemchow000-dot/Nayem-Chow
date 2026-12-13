@@ -1,12 +1,15 @@
 import crypto from 'crypto';
 import { Router } from 'express';
+import multer from 'multer';
 import { db, ensureAiTables } from './db/db';
-import { contacts, followUps, observations, salahRecords, activityRecords, generalActivities, customCategories, brandingSettings, memberAccounts, aiVoiceEntries, memberAiInsights } from './db/schema';
+import { contacts, followUps, observations, salahRecords, activityRecords, generalActivities, customCategories, brandingSettings, memberAccounts, aiVoiceEntries, memberAiInsights, voiceCommandLogs } from './db/schema';
 import { eq, and, desc, inArray, or } from 'drizzle-orm';
 import { hashPassword, verifyPassword, generateToken, parseToken, TokenPayload } from './lib/auth';
 import { STAGES, UserRole } from './types';
 import { syncMemberAccounts } from './lib/syncAccounts';
-import { transcribeBengaliAudio, analyzeVoiceNoteForMember, generateGapAnalysisAndGuidance, chatWithDawahAssistant } from './lib/ai';
+import { transcribeBengaliAudio, transcribeAudioChunks, runAiHealthCheck, analyzeVoiceNoteForMember, generateGapAnalysisAndGuidance, chatWithDawahAssistant } from './lib/ai';
+import { discoverModels } from './lib/models';
+import { processVoiceCommand, confirmVoiceCommand, undoVoiceCommand } from './lib/voiceCommandEngine';
 import {
   resolveAuthUser,
   canAccessContact,
@@ -18,17 +21,34 @@ import {
 } from './lib/accessControl';
 import { portalRouter } from './lib/portalRoutes';
 import { recomputeCareForContact } from './lib/careRadar';
+import {
+  loginLimiter,
+  registerLimiter,
+  aiLimiter,
+  voiceLimiter,
+  customCategoryCreateSchema,
+  customCategoryUpdateSchema,
+  activityCreateSchema,
+  bulkAssignCategorySchema,
+  mePreferencesSchema,
+  UUID_REGEX,
+} from './lib/securityMiddleware';
 
 export const apiRouter = Router();
 
-// Run non-destructive AI table initialization and self-healing sync once in background
+const audioUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 4 * 1024 * 1024, files: 10 },
+});
+
+// Run non-destructive AI table initialization, model discovery, and self-healing sync once in background
 ensureAiTables()
-  .then(() => syncMemberAccounts())
+  .then(() => Promise.all([syncMemberAccounts(), discoverModels()]))
   .catch(e => console.error('[Init Sync]', e));
 
+apiRouter.use('/ai', aiLimiter);
+apiRouter.use('/voice', voiceLimiter);
 apiRouter.use('/', portalRouter);
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 apiRouter.get('/health', (req, res) => {
   res.json({ status: 'ok' });
@@ -389,6 +409,16 @@ apiRouter.post('/contacts/:id/salah', async (req, res) => {
 
 apiRouter.get('/activities', async (req, res) => {
   try {
+    const authUser = await resolveAuthUser(req);
+    if (!authUser) {
+      return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
+    }
+    const canViewActivities =
+      authUser.role === 'admin' ||
+      (authUser.role === 'responsible' && authUser.permissions?.viewAssignedMembers !== false);
+    if (!canViewActivities) {
+      return res.status(403).json({ error: 'অ্যাক্টিভিটি দেখার অনুমতি নেই।' });
+    }
     const activities = await db.select().from(generalActivities).orderBy(desc(generalActivities.date), desc(generalActivities.createdAt));
     res.json(activities);
   } catch (error: any) {
@@ -403,11 +433,21 @@ apiRouter.post('/activities', async (req, res) => {
     if (!authUser) {
       return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
     }
-    const { activityType, date, notes } = req.body;
+    const canLogActivities =
+      authUser.role === 'admin' ||
+      (authUser.role === 'responsible' && !!authUser.permissions?.logDawahForOthers);
+    if (!canLogActivities) {
+      return res.status(403).json({ error: 'শুধুমাত্র অ্যাডমিন বা অনুমোদিত দায়িত্বশীল অ্যাক্টিভিটি লগ করতে পারবেন।' });
+    }
+    const parsed = activityCreateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'অবৈধ ইনপুট ডাটা।' });
+    }
+    const { activityType, date, notes } = parsed.data;
     const newActivity = await db.insert(generalActivities).values({
-      activityType: String(activityType || 'Other'),
+      activityType,
       date: date || new Date().toISOString().split('T')[0],
-      notes: notes ? String(notes) : null,
+      notes: notes || null,
     }).returning();
     res.json(newActivity[0]);
   } catch (error: any) {
@@ -418,6 +458,10 @@ apiRouter.post('/activities', async (req, res) => {
 
 apiRouter.get('/custom-categories', async (req, res) => {
   try {
+    const authUser = await resolveAuthUser(req);
+    if (!authUser) {
+      return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
+    }
     const categories = await db.select().from(customCategories).orderBy(desc(customCategories.displayOrder), desc(customCategories.createdAt));
     res.json(categories);
   } catch (error: any) {
@@ -429,13 +473,33 @@ apiRouter.get('/custom-categories', async (req, res) => {
 apiRouter.post('/custom-categories', async (req, res) => {
   try {
     const authUser = await resolveAuthUser(req);
-    if (!authUser || authUser.role !== 'admin') {
+    if (!authUser) {
+      return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
+    }
+    if (authUser.role !== 'admin') {
       return res.status(403).json({ error: 'Admin access required' });
     }
-    const newCategory = await db.insert(customCategories).values(req.body).returning();
+    const parsed = customCategoryCreateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'অবৈধ ক্যাটাগরি ডাটা।' });
+    }
+    const v = parsed.data;
+    const newCategory = await db.insert(customCategories).values({
+      name: v.name,
+      banglaName: v.banglaName || null,
+      description: v.description || null,
+      image: v.image || null,
+      coverImage: v.coverImage || null,
+      icon: v.icon || null,
+      displayOrder: v.displayOrder ?? 0,
+      isActive: v.isActive ?? true,
+    }).returning();
     res.json(newCategory[0]);
   } catch (error: any) {
     console.error(error);
+    if (error?.code === '23505') {
+      return res.status(409).json({ error: 'এই নামের ক্যাটাগরি ইতোমধ্যে রয়েছে।' });
+    }
     res.status(500).json({ error: error.message });
   }
 });
@@ -443,24 +507,45 @@ apiRouter.post('/custom-categories', async (req, res) => {
 apiRouter.put('/custom-categories/:id', async (req, res) => {
   try {
     const authUser = await resolveAuthUser(req);
-    if (!authUser || authUser.role !== 'admin') {
+    if (!authUser) {
+      return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
+    }
+    if (authUser.role !== 'admin') {
       return res.status(403).json({ error: 'Admin access required' });
     }
+    if (!UUID_REGEX.test(req.params.id)) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+    const parsed = customCategoryUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'অবৈধ ক্যাটাগরি ডাটা।' });
+    }
+
     const oldCat = await db.select().from(customCategories).where(eq(customCategories.id, req.params.id));
-    if (!oldCat.length) return res.status(404).json({error: 'Not found'});
-    
+    if (!oldCat.length) return res.status(404).json({ error: 'Not found' });
+
     const oldName = oldCat[0].name;
-    const newName = req.body.name;
-    
-    const dataToUpdate = { ...req.body };
-    delete dataToUpdate.id;
-    delete dataToUpdate.createdAt;
+    const v = parsed.data;
+    const dataToUpdate: Record<string, any> = {};
+    if (v.name !== undefined) dataToUpdate.name = v.name;
+    if (v.banglaName !== undefined) dataToUpdate.banglaName = v.banglaName || null;
+    if (v.description !== undefined) dataToUpdate.description = v.description || null;
+    if (v.image !== undefined) dataToUpdate.image = v.image || null;
+    if (v.coverImage !== undefined) dataToUpdate.coverImage = v.coverImage || null;
+    if (v.icon !== undefined) dataToUpdate.icon = v.icon || null;
+    if (v.displayOrder !== undefined) dataToUpdate.displayOrder = v.displayOrder;
+    if (v.isActive !== undefined) dataToUpdate.isActive = v.isActive;
+
+    if (Object.keys(dataToUpdate).length === 0) {
+      return res.status(400).json({ error: 'No valid fields provided for update' });
+    }
 
     const updated = await db.update(customCategories)
       .set(dataToUpdate)
       .where(eq(customCategories.id, req.params.id))
       .returning();
-      
+
+    const newName = v.name;
     // If the category name changed, update all contacts holding this category
     if (newName && newName !== oldName) {
       const allContacts = await db.select().from(contacts);
@@ -472,10 +557,13 @@ apiRouter.put('/custom-categories/:id', async (req, res) => {
         }
       }
     }
-    
+
     res.json(updated[0]);
   } catch (error: any) {
     console.error(error);
+    if (error?.code === '23505') {
+      return res.status(409).json({ error: 'এই নামের ক্যাটাগরি ইতোমধ্যে রয়েছে।' });
+    }
     res.status(500).json({ error: error.message });
   }
 });
@@ -483,8 +571,14 @@ apiRouter.put('/custom-categories/:id', async (req, res) => {
 apiRouter.delete('/custom-categories/:id', async (req, res) => {
   try {
     const authUser = await resolveAuthUser(req);
-    if (!authUser || authUser.role !== 'admin') {
+    if (!authUser) {
+      return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
+    }
+    if (authUser.role !== 'admin') {
       return res.status(403).json({ error: 'Admin access required' });
+    }
+    if (!UUID_REGEX.test(req.params.id)) {
+      return res.status(404).json({ error: 'Not found' });
     }
     const oldCat = await db.select().from(customCategories).where(eq(customCategories.id, req.params.id));
     if (oldCat.length > 0) {
@@ -509,35 +603,38 @@ apiRouter.delete('/custom-categories/:id', async (req, res) => {
 apiRouter.post('/contacts/bulk-assign-category', async (req, res) => {
   try {
     const authUser = await resolveAuthUser(req);
-    if (!authUser || authUser.role !== 'admin') {
+    if (!authUser) {
+      return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
+    }
+    if (authUser.role !== 'admin') {
       return res.status(403).json({ error: 'Admin access required' });
     }
-    const { categoryName, addedContactIds, removedContactIds } = req.body;
-    
-    if (addedContactIds && addedContactIds.length > 0) {
-      const allAdded = await db.select().from(contacts);
+    const parsed = bulkAssignCategorySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'অবৈধ ইনপুট ডাটা।' });
+    }
+    const { categoryName, addedContactIds, removedContactIds } = parsed.data;
+
+    if (addedContactIds.length > 0) {
+      const allAdded = await db.select().from(contacts).where(inArray(contacts.id, addedContactIds));
       for (const c of allAdded) {
-        if (addedContactIds.includes(c.id)) {
-           const tags = c.categoryTags || [];
-           if (!tags.includes(categoryName)) {
-             await db.update(contacts).set({ categoryTags: [...tags, categoryName] }).where(eq(contacts.id, c.id));
-           }
+        const tags = c.categoryTags || [];
+        if (!tags.includes(categoryName)) {
+          await db.update(contacts).set({ categoryTags: [...tags, categoryName] }).where(eq(contacts.id, c.id));
         }
       }
     }
-    
-    if (removedContactIds && removedContactIds.length > 0) {
-      const allRemoved = await db.select().from(contacts);
+
+    if (removedContactIds.length > 0) {
+      const allRemoved = await db.select().from(contacts).where(inArray(contacts.id, removedContactIds));
       for (const c of allRemoved) {
-        if (removedContactIds.includes(c.id)) {
-           const tags = c.categoryTags || [];
-           if (tags.includes(categoryName)) {
-             await db.update(contacts).set({ categoryTags: tags.filter(t => t !== categoryName) }).where(eq(contacts.id, c.id));
-           }
+        const tags = c.categoryTags || [];
+        if (tags.includes(categoryName)) {
+          await db.update(contacts).set({ categoryTags: tags.filter(t => t !== categoryName) }).where(eq(contacts.id, c.id));
         }
       }
     }
-    
+
     res.json({ success: true });
   } catch (error: any) {
     console.error(error);
@@ -550,7 +647,7 @@ apiRouter.post('/contacts/bulk-assign-category', async (req, res) => {
 // ==========================================
 
 // Login with Username or Phone + Password
-apiRouter.post('/auth/login', async (req, res) => {
+apiRouter.post('/auth/login', loginLimiter, async (req, res) => {
   try {
     const { username, password } = req.body;
     if (!username || !password) {
@@ -641,7 +738,7 @@ apiRouter.post('/auth/login', async (req, res) => {
 });
 
 // Member Self-Registration (completely decoupled from Admin's private contacts list)
-apiRouter.post('/auth/register', async (req, res) => {
+apiRouter.post('/auth/register', registerLimiter, async (req, res) => {
   try {
     const { name, phone, area, password, username } = req.body;
     if (!name || !phone || !password) {
@@ -797,6 +894,73 @@ apiRouter.get('/auth/me', async (req, res) => {
   }
 });
 
+apiRouter.get('/me/preferences', async (req, res) => {
+  try {
+    await ensureAiTables();
+    const authUser = await resolveAuthUser(req);
+    if (!authUser) {
+      return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
+    }
+    const rows = await db
+      .select({
+        themePreference: memberAccounts.themePreference,
+        textScale: memberAccounts.textScale,
+      })
+      .from(memberAccounts)
+      .where(eq(memberAccounts.id, authUser.userId));
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Account not found' });
+    }
+    res.json({
+      themePreference: rows[0].themePreference ?? null,
+      textScale: rows[0].textScale ?? null,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+apiRouter.put('/me/preferences', async (req, res) => {
+  try {
+    await ensureAiTables();
+    const authUser = await resolveAuthUser(req);
+    if (!authUser) {
+      return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
+    }
+    const parsed = mePreferencesSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'অবৈধ পছন্দ।' });
+    }
+    const updatePayload: Record<string, any> = { updatedAt: new Date() };
+    if (parsed.data.themePreference !== undefined) {
+      updatePayload.themePreference = parsed.data.themePreference;
+    }
+    if (parsed.data.textScale !== undefined) {
+      updatePayload.textScale = parsed.data.textScale;
+    }
+
+    const updated = await db
+      .update(memberAccounts)
+      .set(updatePayload)
+      .where(eq(memberAccounts.id, authUser.userId))
+      .returning({
+        themePreference: memberAccounts.themePreference,
+        textScale: memberAccounts.textScale,
+      });
+
+    if (updated.length === 0) {
+      return res.status(404).json({ error: 'Account not found' });
+    }
+
+    res.json({
+      themePreference: updated[0].themePreference ?? null,
+      textScale: updated[0].textScale ?? null,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Update Member Privacy Settings
 apiRouter.put('/auth/privacy', async (req, res) => {
   try {
@@ -804,7 +968,11 @@ apiRouter.put('/auth/privacy', async (req, res) => {
     if (!authUser) return res.status(401).json({ error: 'Unauthorized' });
 
     // Admins can update any member's privacy, regular members only their own
-    const targetUserId = (authUser.role === 'admin' && req.body.userId) ? req.body.userId : authUser.userId;
+    const requestedUserId = authUser.role === 'admin' && req.body.userId ? String(req.body.userId) : authUser.userId;
+    if (!UUID_REGEX.test(requestedUserId)) {
+      return res.status(400).json({ error: 'Invalid user ID' });
+    }
+    const targetUserId = requestedUserId;
     const {
       isPublic,
       shareSlug,
@@ -1054,6 +1222,9 @@ apiRouter.put('/admin/accounts/:id', async (req, res) => {
     if (!authUser || authUser.role !== 'admin') {
       return res.status(403).json({ error: 'Admin access required' });
     }
+    if (!UUID_REGEX.test(req.params.id)) {
+      return res.status(404).json({ error: 'Account not found' });
+    }
 
     const { role, permissions, isActive, password, isPublic, contactId, customBio, shareSlug } = req.body;
     const updateData: any = { updatedAt: new Date() };
@@ -1089,6 +1260,9 @@ apiRouter.delete('/admin/accounts/:id', async (req, res) => {
     const authUser = await resolveAuthUser(req);
     if (!authUser || authUser.role !== 'admin') {
       return res.status(403).json({ error: 'Admin access required' });
+    }
+    if (!UUID_REGEX.test(req.params.id)) {
+      return res.status(404).json({ error: 'Account not found' });
     }
 
     await db.delete(memberAccounts).where(eq(memberAccounts.id, req.params.id));
@@ -1233,8 +1407,22 @@ apiRouter.put('/follow-ups/:followUpId', async (req, res) => {
   try {
     await ensureAiTables();
     const authUser = await resolveAuthUser(req);
-    if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'responsible')) {
+    if (!authUser) {
+      return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
+    }
+    if (authUser.role !== 'admin' && authUser.role !== 'responsible') {
       return res.status(403).json({ error: 'Admin or responsible access required' });
+    }
+    if (!UUID_REGEX.test(req.params.followUpId)) {
+      return res.status(404).json({ error: 'Follow-up not found' });
+    }
+
+    const existingRows = await db.select().from(followUps).where(eq(followUps.id, req.params.followUpId));
+    if (existingRows.length === 0) return res.status(404).json({ error: 'Follow-up not found' });
+
+    const contactRows = await db.select().from(contacts).where(eq(contacts.id, existingRows[0].contactId));
+    if (contactRows.length === 0 || !canCareForContact(authUser, contactRows[0])) {
+      return res.status(403).json({ error: 'এই সদস্যের ফলো-আপ আপডেট করার অনুমতি নেই।' });
     }
 
     const { isCompleted, nextActionDate, assignedTo, reminderNote, nextAction, topic, response } = req.body;
@@ -1270,6 +1458,9 @@ apiRouter.delete('/follow-ups/:followUpId', async (req, res) => {
     if (!authUser || authUser.role !== 'admin') {
       return res.status(403).json({ error: 'Admin access required' });
     }
+    if (!UUID_REGEX.test(req.params.followUpId)) {
+      return res.status(404).json({ error: 'Follow-up not found' });
+    }
 
     await db.delete(followUps).where(eq(followUps.id, req.params.followUpId));
     res.json({ success: true });
@@ -1282,31 +1473,108 @@ apiRouter.delete('/follow-ups/:followUpId', async (req, res) => {
 // AI VOICE INPUT, MATCHING, APPROVAL & AUDIT
 // ==========================================
 
-// 1. Transcribe Bengali voice note audio
-apiRouter.post('/ai/transcribe', async (req, res) => {
+// 0. Admin AI & Voice Diagnostics (model discovery, text probes + real 2s WAV probe)
+apiRouter.get('/ai/health', async (req, res) => {
   try {
+    await ensureAiTables();
     const authUser = await resolveAuthUser(req);
-    const canTranscribe =
-      authUser &&
-      (authUser.role === 'admin' ||
-        authUser.role === 'member' ||
-        (authUser.role === 'responsible' && !!authUser.permissions?.useVoiceUpdate));
-    if (!canTranscribe) {
-      return res.status(403).json({ error: 'ভয়েস ইনপুট ব্যবহারের জন্য অনুমোদিত অ্যাকাউন্ট প্রয়োজন।' });
+    if (!authUser || authUser.role !== 'admin') {
+      return res.status(403).json({ error: 'শুধুমাত্র অ্যাডমিন সিস্টেম হেলথ চেক করতে পারবেন।' });
     }
-
-    const { audioBase64, mimeType } = req.body;
-    if (!audioBase64) {
-      return res.status(400).json({ error: 'অডিও ডাটা পাওয়া যায়নি।' });
-    }
-
-    const transcription = await transcribeBengaliAudio(audioBase64, mimeType || 'audio/webm');
-    res.json({ transcription });
+    const report = await runAiHealthCheck();
+    res.json(report);
   } catch (err: any) {
-    console.error('[AI Transcribe Error]', err);
-    res.status(500).json({ error: err.message || 'ভয়েস ট্রান্সক্রিপশনে সমস্যা হয়েছে।' });
+    console.error('[AI Health Error]', err);
+    res.status(500).json({ error: err.message || 'AI হেলথ চেক ব্যর্থ হয়েছে।' });
   }
 });
+
+function extractAudioChunksFromReq(req: any): Array<{ base64: string; mimeType: string }> {
+  const filesMap = (req.files || {}) as Record<string, Express.Multer.File[]>;
+  const uploadedFiles: Express.Multer.File[] = [
+    ...(Array.isArray(filesMap.audio) ? filesMap.audio : []),
+    ...(Array.isArray(filesMap.chunks) ? filesMap.chunks : []),
+  ];
+
+  if (uploadedFiles.length > 0) {
+    return uploadedFiles.map((f) => ({
+      base64: f.buffer.toString('base64'),
+      mimeType: f.mimetype || req.body?.mimeType || 'audio/webm',
+    }));
+  }
+
+  if (Array.isArray(req.body?.chunks) && req.body.chunks.length > 0) {
+    return req.body.chunks
+      .filter((c: any) => c && c.base64)
+      .map((c: any) => ({
+        base64: String(c.base64),
+        mimeType: String(c.mimeType || req.body?.mimeType || 'audio/webm'),
+      }));
+  }
+
+  if (req.body?.audioBase64) {
+    return [
+      {
+        base64: String(req.body.audioBase64),
+        mimeType: String(req.body.mimeType || 'audio/webm'),
+      },
+    ];
+  }
+
+  return [];
+}
+
+// 1. Transcribe Bengali voice note audio (multipart/form-data OR JSON chunks/base64)
+apiRouter.post(
+  '/ai/transcribe',
+  audioUpload.fields([
+    { name: 'audio', maxCount: 1 },
+    { name: 'chunks', maxCount: 10 },
+  ]),
+  async (req, res) => {
+    try {
+      const authUser = await resolveAuthUser(req);
+      if (!authUser) {
+        return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
+      }
+      const canTranscribe =
+        authUser.role === 'admin' ||
+        authUser.role === 'member' ||
+        (authUser.role === 'responsible' && !!authUser.permissions?.useVoiceUpdate);
+      if (!canTranscribe) {
+        return res.status(403).json({ error: 'ভয়েস ইনপুট ব্যবহারের জন্য অনুমোদিত অ্যাকাউন্ট প্রয়োজন।' });
+      }
+
+      const chunks = extractAudioChunksFromReq(req);
+      if (chunks.length === 0) {
+        return res.status(400).json({ error: 'অডিও ডাটা পাওয়া যায়নি।' });
+      }
+
+      let extraVocab: string[] = [];
+      if (req.body?.vocabulary) {
+        if (Array.isArray(req.body.vocabulary)) {
+          extraVocab = req.body.vocabulary.map(String);
+        } else if (typeof req.body.vocabulary === 'string') {
+          try {
+            const parsed = JSON.parse(req.body.vocabulary);
+            if (Array.isArray(parsed)) extraVocab = parsed.map(String);
+          } catch {
+            extraVocab = req.body.vocabulary.split(',').map((s: string) => s.trim()).filter(Boolean);
+          }
+        }
+      }
+
+      const result = await transcribeAudioChunks(chunks, {
+        language: req.body?.language ? String(req.body.language) : 'bn-BD',
+        extraVocabulary: extraVocab,
+      });
+      res.json(result);
+    } catch (err: any) {
+      console.error('[AI Transcribe Error]', err);
+      res.status(500).json({ error: err.message || 'ভয়েস ট্রান্সক্রিপশনে সমস্যা হয়েছে।' });
+    }
+  }
+);
 
 // 2. Analyze Bengali text against real DB categories & create PENDING review record (does NOT modify member!)
 apiRouter.post('/ai/analyze-voice', async (req, res) => {
@@ -1318,8 +1586,8 @@ apiRouter.post('/ai/analyze-voice', async (req, res) => {
     }
 
     const { contactId, transcription, originalTranscription } = req.body;
-    if (!contactId || !transcription || !String(transcription).trim()) {
-      return res.status(400).json({ error: 'মেম্বার আইডি এবং বাংলা নোট আবশ্যক।' });
+    if (!contactId || !UUID_REGEX.test(String(contactId)) || !transcription || !String(transcription).trim()) {
+      return res.status(400).json({ error: 'বৈধ মেম্বার আইডি এবং বাংলা নোট আবশ্যক।' });
     }
 
     const [contactRows, allCategories, existingObs, consentedSelf] = await Promise.all([
@@ -1400,6 +1668,9 @@ apiRouter.post('/ai/voice-entries/:entryId/approve', async (req, res) => {
       return res.status(401).json({ error: 'Unauthorized' });
     }
 
+    if (!UUID_REGEX.test(req.params.entryId)) {
+      return res.status(404).json({ error: 'AI রিভিউ রেকর্ড পাওয়া যায়নি।' });
+    }
     const entryRows = await db.select().from(aiVoiceEntries).where(eq(aiVoiceEntries.id, req.params.entryId));
     if (entryRows.length === 0) {
       return res.status(404).json({ error: 'AI রিভিউ রেকর্ড পাওয়া যায়নি।' });
@@ -1581,6 +1852,9 @@ apiRouter.post('/ai/voice-entries/:entryId/cancel', async (req, res) => {
       return res.status(401).json({ error: 'Unauthorized' });
     }
 
+    if (!UUID_REGEX.test(req.params.entryId)) {
+      return res.status(404).json({ error: 'Entry not found' });
+    }
     const entryRows = await db.select().from(aiVoiceEntries).where(eq(aiVoiceEntries.id, req.params.entryId));
     if (entryRows.length === 0) return res.status(404).json({ error: 'Entry not found' });
     const contactRows = await db.select().from(contacts).where(eq(contacts.id, entryRows[0].contactId));
@@ -1659,16 +1933,15 @@ apiRouter.get('/contacts/:id/insights', async (req, res) => {
 });
 
 // 7. Refresh/Generate Gap Analysis & Dawah Guidance for any member
-apiRouter.post('/contacts/:id/insights/refresh', async (req, res) => {
+apiRouter.post('/contacts/:id/insights/refresh', aiLimiter, async (req, res) => {
   try {
     await ensureAiTables();
     const authUser = await resolveAuthUser(req);
     if (!authUser) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
-    if (!UUID_REGEX.test(req.params.id)) return res.status(404).json({ error: 'Not found' });
-
-    const contactId = req.params.id;
+    const contactId = String(req.params.id);
+    if (!UUID_REGEX.test(contactId)) return res.status(404).json({ error: 'Not found' });
     const [contactRows, allCategories, allObs, salahList, followUpList, actList] = await Promise.all([
       db.select().from(contacts).where(eq(contacts.id, contactId)),
       db.select().from(customCategories),
@@ -1868,5 +2141,132 @@ apiRouter.post('/ai/chat', async (req, res) => {
     res.status(500).json({ error: err.message || 'AI সহায়ক উত্তর দিতে ব্যর্থ হয়েছে।' });
   }
 });
+
+// ==========================================
+// VOICE COMMAND CENTER (/api/voice/*)
+// ==========================================
+apiRouter.post(
+  '/voice/command',
+  audioUpload.fields([
+    { name: 'audio', maxCount: 1 },
+    { name: 'chunks', maxCount: 6 },
+  ]),
+  async (req, res) => {
+    try {
+      await ensureAiTables();
+      const authUser = await resolveAuthUser(req);
+      if (!authUser) {
+        return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
+      }
+
+      let transcript = req.body?.transcript ? String(req.body.transcript).trim() : '';
+      let transcribeMeta: { modelUsed?: string; latencyMs?: number } = {};
+
+      if (!transcript) {
+        const chunks = extractAudioChunksFromReq(req);
+        if (chunks.length > 0) {
+          const tRes = await transcribeAudioChunks(chunks, {
+            language: req.body?.language ? String(req.body.language) : 'bn-BD',
+          });
+          transcript = tRes.transcription;
+          transcribeMeta = { modelUsed: tRes.modelUsed, latencyMs: tRes.latencyMs };
+        }
+      }
+
+      if (!transcript) {
+        return res.status(400).json({ error: 'ভয়েস বা টেক্সট কমান্ড পাওয়া যায়নি।' });
+      }
+
+      const resolvedContactId =
+        req.body?.resolvedContactId && UUID_REGEX.test(String(req.body.resolvedContactId))
+          ? String(req.body.resolvedContactId)
+          : null;
+      const rawTheme = String(req.body?.currentTheme || '');
+      const currentTheme =
+        rawTheme === 'forest' ||
+        rawTheme === 'ivory' ||
+        rawTheme === 'orchid' ||
+        rawTheme === 'auto' ||
+        rawTheme === 'light' ||
+        rawTheme === 'dark'
+          ? rawTheme
+          : 'forest';
+
+      const result = await processVoiceCommand({
+        user: authUser,
+        transcript,
+        resolvedContactId,
+        currentTheme,
+      });
+
+      res.json({
+        ...result,
+        ...(transcribeMeta.modelUsed ? { transcribeModel: transcribeMeta.modelUsed } : {}),
+      });
+    } catch (err: any) {
+      console.error('[Voice Command Error]', err);
+      res.status(500).json({ error: err.message || 'ভয়েস কমান্ড প্রক্রিয়াকরণে সমস্যা হয়েছে।' });
+    }
+  }
+);
+
+apiRouter.post('/voice/command/confirm', async (req, res) => {
+  try {
+    await ensureAiTables();
+    const authUser = await resolveAuthUser(req);
+    if (!authUser) {
+      return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
+    }
+    const logId = String(req.body?.logId || '').trim();
+    if (!UUID_REGEX.test(logId)) {
+      return res.status(400).json({ error: 'অবৈধ কমান্ড আইডি।' });
+    }
+    const confirm = req.body?.confirm !== false;
+    const result = await confirmVoiceCommand({ user: authUser, logId, confirm });
+    res.json(result);
+  } catch (err: any) {
+    console.error('[Voice Confirm Error]', err);
+    res.status(400).json({ error: err.message || 'নিশ্চিত করতে সমস্যা হয়েছে।' });
+  }
+});
+
+apiRouter.post('/voice/undo/:logId', async (req, res) => {
+  try {
+    await ensureAiTables();
+    const authUser = await resolveAuthUser(req);
+    if (!authUser) {
+      return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
+    }
+    const logId = String(req.params.logId || '').trim();
+    if (!UUID_REGEX.test(logId)) {
+      return res.status(400).json({ error: 'অবৈধ কমান্ড আইডি।' });
+    }
+    const result = await undoVoiceCommand({ user: authUser, logId });
+    res.json(result);
+  } catch (err: any) {
+    console.error('[Voice Undo Error]', err);
+    res.status(400).json({ error: err.message || 'আনডু করতে সমস্যা হয়েছে।' });
+  }
+});
+
+apiRouter.get('/voice/history', async (req, res) => {
+  try {
+    await ensureAiTables();
+    const authUser = await resolveAuthUser(req);
+    if (!authUser) {
+      return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
+    }
+    const rows = await db
+      .select()
+      .from(voiceCommandLogs)
+      .where(eq(voiceCommandLogs.userId, authUser.userId))
+      .orderBy(desc(voiceCommandLogs.createdAt))
+      .limit(15);
+    res.json(rows);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 
 

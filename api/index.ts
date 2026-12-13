@@ -2,13 +2,12 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import { apiRouter } from '../src/api';
+import { applySecurityMiddleware, corsOptionsDelegate } from '../src/lib/securityMiddleware';
 
 const app = express();
 
-app.use(cors({
-  origin: true,
-  credentials: true
-}));
+applySecurityMiddleware(app);
+app.use(cors(corsOptionsDelegate));
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));

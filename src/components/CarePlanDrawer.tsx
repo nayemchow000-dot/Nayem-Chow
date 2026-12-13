@@ -15,6 +15,7 @@ import {
   History,
   Loader2,
   Bell,
+  AlertCircle,
 } from 'lucide-react';
 import { useCareRadar } from '../contexts/CareRadarContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -22,6 +23,7 @@ import { apiFetch } from '../lib/api';
 import { CareTask, CareSnapshot, Contact, STAGES } from '../types';
 import { Button } from './ui';
 import VoiceDawahModal from './VoiceDawahModal';
+import { StatusLegend } from './StatusLegend';
 
 const GAP_LABELS: Record<string, string> = {
   overdue_followup: 'ফলো-আপ মেয়াদোত্তীর্ণ',
@@ -170,29 +172,29 @@ export default function CarePlanDrawer() {
     <div className="fixed inset-0 z-50 flex justify-end items-end md:items-stretch">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/65 backdrop-blur-sm transition-opacity"
+        className="fixed inset-0 bg-scrim backdrop-blur-sm transition-opacity"
         onClick={closeDrawer}
       />
 
       {/* Drawer (right on desktop, bottom sheet on mobile) */}
-      <div className="relative z-10 w-full md:max-w-lg max-h-[88vh] md:max-h-screen md:h-full glass-modal rounded-t-[24px] md:rounded-t-none md:rounded-l-[24px] flex flex-col overflow-hidden border-t md:border-t-0 md:border-l border-white/15">
+      <div className="relative z-10 w-full md:max-w-lg max-h-[88vh] md:max-h-screen md:h-full glass-modal rounded-t-[24px] md:rounded-t-none md:rounded-l-[24px] flex flex-col overflow-hidden border-t md:border-t-0 md:border-l border-line-2">
         {/* Header */}
-        <div className="p-5 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+        <div className="p-5 border-b border-line-1 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div
               className={`w-9 h-9 rounded-xl flex items-center justify-center border shrink-0 ${
                 urgency === 'urgent'
-                  ? 'bg-rose-500/18 border-rose-400/40 text-rose-300'
+                  ? 'bg-bad-soft border-bad-line text-bad'
                   : urgency === 'soon'
-                  ? 'bg-[#F4A85E]/18 border-[#F4A85E]/40 text-[#F4A85E]'
-                  : 'bg-[#34D399]/18 border-[#34D399]/35 text-[#34D399]'
+                  ? 'bg-soon/18 border-soon/40 text-soon'
+                  : 'bg-accent/18 border-accent/35 text-accent'
               }`}
             >
               <Bell className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="eyebrow text-[#34D399]">CARE RADAR PLAN</div>
-              <h3 className="text-base font-semibold text-[#EDF4F0] truncate">
+              <div className="eyebrow text-accent">CARE RADAR PLAN</div>
+              <h3 className="text-base font-semibold text-text truncate">
                 {contact?.name || 'সদস্যের কেয়ার প্ল্যান'}
               </h3>
             </div>
@@ -200,7 +202,7 @@ export default function CarePlanDrawer() {
           <button
             type="button"
             onClick={closeDrawer}
-            className="p-2 rounded-xl text-[#8EA39A] hover:text-[#EDF4F0] hover:bg-white/10 transition-colors"
+            className="p-2 rounded-xl text-muted hover:text-text hover:bg-surface-2 transition-colors"
             aria-label="Close drawer"
           >
             <X className="w-5 h-5" />
@@ -209,8 +211,8 @@ export default function CarePlanDrawer() {
 
         {/* Toast Banner */}
         {toastMsg && (
-          <div className="mx-5 mt-4 p-3 rounded-xl bg-[#34D399]/18 border border-[#34D399]/40 text-[#B6F5D8] text-xs flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-[#34D399] shrink-0" />
+          <div className="mx-5 mt-4 p-3 rounded-xl bg-accent/18 border border-accent/40 text-accent-strong text-xs flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-accent shrink-0" />
             <span>{toastMsg}</span>
           </div>
         )}
@@ -218,12 +220,12 @@ export default function CarePlanDrawer() {
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {loading ? (
-            <div className="py-12 flex flex-col items-center justify-center gap-3 text-xs text-[#8EA39A]">
-              <Loader2 className="w-5 h-5 animate-spin text-[#34D399]" />
+            <div className="py-12 flex flex-col items-center justify-center gap-3 text-xs text-muted">
+              <Loader2 className="w-5 h-5 animate-spin text-accent" />
               <span>কেয়ার প্ল্যান বিশ্লেষণ হচ্ছে...</span>
             </div>
           ) : error ? (
-            <div className="p-4 rounded-2xl glass-alert text-xs text-rose-200 flex items-start gap-2">
+            <div className="p-4 rounded-2xl glass-alert text-xs text-bad-text flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
@@ -233,37 +235,56 @@ export default function CarePlanDrawer() {
               <div className="p-4 rounded-2xl glass-2 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="text-base font-semibold text-[#EDF4F0]">{contact.name}</div>
-                    <div className="text-xs text-[#8EA39A] mt-0.5">
+                    <div className="text-base font-semibold text-text">{contact.name}</div>
+                    <div className="text-xs text-muted mt-0.5">
                       ধাপ {contact.currentStage}/16 · {STAGES[(contact.currentStage || 1) - 1] || ''}
                     </div>
                   </div>
                   <Link
                     to={`/contacts/${contact.id}`}
                     onClick={closeDrawer}
-                    className="text-xs text-[#34D399] hover:underline flex items-center gap-1 shrink-0"
+                    className="text-xs text-accent hover:underline flex items-center gap-1 shrink-0"
                   >
                     <span>প্রোফাইল</span>
                     <ExternalLink className="w-3 h-3" />
                   </Link>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 text-xs text-[#8EA39A]">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                   {contact.area && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/[0.04]">
-                      <MapPin className="w-3 h-3 text-[#34D399]" />
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-surface-1">
+                      <MapPin className="w-3 h-3 text-accent" />
                       {contact.area}
                     </span>
                   )}
                   {contact.phone && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/[0.04] font-mono tabular-nums">
-                      <Phone className="w-3 h-3 text-[#34D399]" />
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-surface-1 font-mono tabular-nums">
+                      <Phone className="w-3 h-3 text-accent" />
                       {contact.phone}
                     </span>
                   )}
-                  <span className="px-2 py-0.5 rounded-lg bg-white/[0.04] text-[#B6F5D8] font-mono tabular-nums">
+                  <span className="px-2 py-0.5 rounded-lg bg-surface-1 text-accent-strong font-mono tabular-nums">
                     স্কোর: {contact.growthScore}%
                   </span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium ${
+                      urgency === 'urgent'
+                        ? 'bg-bad-soft border-bad-line text-bad-text'
+                        : urgency === 'soon'
+                        ? 'bg-soon/15 border-soon/35 text-soon'
+                        : 'bg-good-soft border-good-line text-good-text'
+                    }`}
+                  >
+                    {urgency === 'urgent' ? (
+                      <AlertCircle className="w-3 h-3" aria-hidden="true" />
+                    ) : urgency === 'soon' ? (
+                      <Clock className="w-3 h-3" aria-hidden="true" />
+                    ) : (
+                      <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                    )}
+                    <span>{urgency === 'urgent' ? 'জরুরি' : urgency === 'soon' ? 'শীঘ্রই' : 'ঠিক আছে'}</span>
+                  </span>
                 </div>
+                <StatusLegend className="pt-2 border-t border-line-1" />
               </div>
 
               {/* Section 2: Immediate Next Action & Contact Channel */}
@@ -282,12 +303,12 @@ export default function CarePlanDrawer() {
                     তাৎক্ষণিক পরবর্তী পদক্ষেপ
                   </span>
                   {topTask && (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-black/25 text-[#EDF4F0]/90 font-mono">
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-surface-2 text-text/90 font-mono">
                       Cycle #{topTask.cycleNo} · {CHANNEL_LABELS[topTask.channel] || topTask.channel}
                     </span>
                   )}
                 </div>
-                <p className="text-sm text-[#EDF4F0] leading-relaxed">
+                <p className="text-sm text-text leading-relaxed">
                   {topTask?.suggestedAction ||
                     snapshot?.nextStepSummary ||
                     'এই সদস্যের জন্য বর্তমানে কোনো জরুরি গ্যাপ নেই — স্বাভাবিক সৌজন্যমূলক যোগাযোগ রাখুন।'}
@@ -308,9 +329,9 @@ export default function CarePlanDrawer() {
                       href={`https://wa.me/${waPhone}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-2 hover:border-[#34D399]/40 text-xs text-[#B6F5D8]"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-2 hover:border-accent/40 text-xs text-accent-strong"
                     >
-                      <MessageCircle className="w-3.5 h-3.5 text-[#34D399]" />
+                      <MessageCircle className="w-3.5 h-3.5 text-accent" />
                       WhatsApp
                     </a>
                   )}
@@ -318,9 +339,9 @@ export default function CarePlanDrawer() {
                     <button
                       type="button"
                       onClick={() => setVoiceOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-2 hover:border-[#34D399]/40 text-xs text-[#EDF4F0]"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-2 hover:border-accent/40 text-xs text-text"
                     >
-                      <Mic className="w-3.5 h-3.5 text-[#34D399]" />
+                      <Mic className="w-3.5 h-3.5 text-accent" />
                       ভয়েস আপডেট দিন
                     </button>
                   )}
@@ -329,9 +350,9 @@ export default function CarePlanDrawer() {
 
               {/* Section 3: Active Gap Reasons ("কেন গুরুত্বপূর্ণ") */}
               <div className="space-y-2">
-                <h4 className="eyebrow text-[#8EA39A]">কেন গুরুত্বপূর্ণ (শনাক্তকৃত গ্যাপ)</h4>
+                <h4 className="eyebrow text-muted">কেন গুরুত্বপূর্ণ (শনাক্তকৃত গ্যাপ)</h4>
                 {(snapshot?.gapKeys || []).length === 0 ? (
-                  <div className="p-3 rounded-xl glass-2 text-xs text-[#8EA39A]">
+                  <div className="p-3 rounded-xl glass-2 text-xs text-muted">
                     কোনো বকেয়া বা অসংগতি শনাক্ত হয়নি।
                   </div>
                 ) : (
@@ -339,7 +360,7 @@ export default function CarePlanDrawer() {
                     {snapshot!.gapKeys.map((key) => (
                       <span
                         key={key}
-                        className="px-2.5 py-1 rounded-full glass-2 text-xs text-[#EDF4F0]/90 border border-white/12"
+                        className="px-2.5 py-1 rounded-full glass-2 text-xs text-text/90 border border-line-1"
                       >
                         • {GAP_LABELS[key] || key}
                       </span>
@@ -350,11 +371,11 @@ export default function CarePlanDrawer() {
 
               {/* Section 4: Open Tasks with Complete / Snooze / Dismiss */}
               <div className="space-y-2.5">
-                <h4 className="eyebrow text-[#34D399]">
+                <h4 className="eyebrow text-accent">
                   চলমান করণীয় ধাপসমূহ ({openTasks.length})
                 </h4>
                 {openTasks.length === 0 ? (
-                  <div className="p-4 rounded-2xl glass-2 text-xs text-[#8EA39A] text-center">
+                  <div className="p-4 rounded-2xl glass-2 text-xs text-muted text-center">
                     এই মুহূর্তে কোনো খোলা কেয়ার টাস্ক নেই।
                   </div>
                 ) : (
@@ -367,27 +388,27 @@ export default function CarePlanDrawer() {
                               <span
                                 className={`w-2 h-2 rounded-full ${
                                   task.urgency === 'urgent'
-                                    ? 'bg-rose-400'
+                                    ? 'bg-bad'
                                     : task.urgency === 'soon'
-                                    ? 'bg-[#F4A85E]'
-                                    : 'bg-[#34D399]'
+                                    ? 'bg-soon'
+                                    : 'bg-accent'
                                 }`}
                               />
-                              <h5 className="text-sm font-semibold text-[#EDF4F0]">{task.title}</h5>
+                              <h5 className="text-sm font-semibold text-text">{task.title}</h5>
                             </div>
-                            <p className="text-xs text-[#8EA39A] mt-1 leading-relaxed">{task.reason}</p>
-                            <p className="text-xs text-[#B6F5D8] mt-1 leading-relaxed">
+                            <p className="text-xs text-muted mt-1 leading-relaxed">{task.reason}</p>
+                            <p className="text-xs text-accent-strong mt-1 leading-relaxed">
                               প্রস্তাবিত পদক্ষেপ: {task.suggestedAction}
                             </p>
                           </div>
-                          <span className="text-[10px] font-mono text-[#8EA39A] shrink-0">
+                          <span className="text-[10px] font-mono text-muted shrink-0">
                             চক্র #{task.cycleNo}
                           </span>
                         </div>
 
                         {/* Complete inline box */}
                         {completingId === task.id ? (
-                          <div className="p-3 rounded-xl bg-black/25 border border-[#34D399]/30 space-y-2">
+                          <div className="p-3 rounded-xl bg-surface-2 border border-accent/30 space-y-2">
                             <input
                               type="text"
                               value={outcomeText}
@@ -416,14 +437,14 @@ export default function CarePlanDrawer() {
                           </div>
                         ) : snoozeOpenId === task.id ? (
                           <div className="flex flex-wrap items-center gap-2 pt-1">
-                            <span className="text-[11px] text-[#8EA39A]">কত দিন পর মনে করাবো?</span>
+                            <span className="text-[11px] text-muted">কত দিন পর মনে করাবো?</span>
                             {[1, 3, 7].map((d) => (
                               <button
                                 key={d}
                                 type="button"
                                 disabled={busyTaskId === task.id}
                                 onClick={() => handleSnoozeTask(task.id, d)}
-                                className="px-2.5 py-1 rounded-lg glass-2 hover:border-[#F4A85E]/50 text-xs text-[#F4A85E]"
+                                className="px-2.5 py-1 rounded-lg glass-2 hover:border-soon/50 text-xs text-soon"
                               >
                                 {d} দিন
                               </button>
@@ -431,7 +452,7 @@ export default function CarePlanDrawer() {
                             <button
                               type="button"
                               onClick={() => setSnoozeOpenId(null)}
-                              className="text-[11px] text-[#8EA39A] hover:text-[#EDF4F0] ml-1"
+                              className="text-[11px] text-muted hover:text-text ml-1"
                             >
                               বাতিল
                             </button>
@@ -444,15 +465,15 @@ export default function CarePlanDrawer() {
                                 setCompletingId(task.id);
                                 setOutcomeText('');
                               }}
-                              className="px-3 py-1.5 rounded-xl bg-[#34D399]/18 hover:bg-[#34D399]/28 border border-[#34D399]/40 text-[#B6F5D8] text-xs font-medium flex items-center gap-1.5 transition-colors"
+                              className="px-3 py-1.5 rounded-xl bg-accent/18 hover:bg-accent/28 border border-accent/40 text-accent-strong text-xs font-medium flex items-center gap-1.5 transition-colors"
                             >
-                              <CheckCircle2 className="w-3.5 h-3.5 text-[#34D399]" />
+                              <CheckCircle2 className="w-3.5 h-3.5 text-accent" />
                               করেছি — আপডেট দিন
                             </button>
                             <button
                               type="button"
                               onClick={() => setSnoozeOpenId(task.id)}
-                              className="px-2.5 py-1.5 rounded-xl glass-2 hover:border-white/25 text-xs text-[#8EA39A] hover:text-[#EDF4F0] flex items-center gap-1"
+                              className="px-2.5 py-1.5 rounded-xl glass-2 hover:border-line-2 text-xs text-muted hover:text-text flex items-center gap-1"
                             >
                               <Clock className="w-3.5 h-3.5" />
                               পরে মনে করান
@@ -461,7 +482,7 @@ export default function CarePlanDrawer() {
                               type="button"
                               disabled={busyTaskId === task.id}
                               onClick={() => handleDismissTask(task.id)}
-                              className="px-2.5 py-1.5 rounded-xl glass-2 hover:border-rose-400/35 text-xs text-[#8EA39A] hover:text-rose-300 flex items-center gap-1"
+                              className="px-2.5 py-1.5 rounded-xl glass-2 hover:border-bad-line text-xs text-muted hover:text-bad-text flex items-center gap-1"
                             >
                               <EyeOff className="w-3.5 h-3.5" />
                               প্রযোজ্য নয়
@@ -476,8 +497,8 @@ export default function CarePlanDrawer() {
 
               {/* Section 5: Cycle History */}
               {historyTasks.length > 0 && (
-                <div className="space-y-2 pt-2 border-t border-white/10">
-                  <h4 className="eyebrow text-[#8EA39A] flex items-center gap-1.5">
+                <div className="space-y-2 pt-2 border-t border-line-1">
+                  <h4 className="eyebrow text-muted flex items-center gap-1.5">
                     <History className="w-3.5 h-3.5" />
                     সম্পন্ন ও পূর্ববর্তী চক্র ({historyTasks.length})
                   </h4>
@@ -485,13 +506,13 @@ export default function CarePlanDrawer() {
                     {historyTasks.map((ht) => (
                       <div key={ht.id} className="p-3 rounded-xl glass-2 text-xs space-y-1 opacity-85">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-medium text-[#EDF4F0]">{ht.title}</span>
-                          <span className="text-[10px] font-mono text-[#34D399]">
+                          <span className="font-medium text-text">{ht.title}</span>
+                          <span className="text-[10px] font-mono text-accent">
                             চক্র #{ht.cycleNo} · {ht.status === 'done' ? 'সম্পন্ন' : ht.status}
                           </span>
                         </div>
                         {ht.completedOutcome && (
-                          <p className="text-[#8EA39A]">ফলাফল: {ht.completedOutcome}</p>
+                          <p className="text-muted">ফলাফল: {ht.completedOutcome}</p>
                         )}
                       </div>
                     ))}

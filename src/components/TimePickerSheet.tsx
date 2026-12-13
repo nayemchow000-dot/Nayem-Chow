@@ -90,26 +90,26 @@ export default function TimePickerSheet({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md p-5 sm:p-6">
         <DialogHeader className="text-left pr-8">
-          <div className="eyebrow text-[#34D399] mb-1">ACTIVITY DURATION</div>
-          <DialogTitle className="text-base sm:text-lg flex items-center gap-2 text-[#EDF4F0]">
-            <Clock className="w-4 h-4 text-[#34D399] shrink-0" />
+          <div className="eyebrow text-accent mb-1">ACTIVITY DURATION</div>
+          <DialogTitle className="text-base sm:text-lg flex items-center gap-2 text-text">
+            <Clock className="w-4 h-4 text-accent shrink-0" />
             <span>সময় নির্ধারণ করুন</span>
           </DialogTitle>
-          <DialogDescription className="text-xs text-[#B6F5D8] pt-1">
+          <DialogDescription className="text-xs text-accent-strong pt-1">
             {activityLabel}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 mt-1">
           {!isChecked && (
-            <div className="p-3 rounded-xl bg-[#F4A85E]/10 border border-[#F4A85E]/30 text-[11px] text-[#E8CD92]">
+            <div className="p-3 rounded-xl bg-soon/10 border border-soon/30 text-[11px] text-gold">
               দ্রষ্টব্য: এই আমলটি এখনো সম্পন্ন হিসেবে চেক করা হয়নি। কেবল চেক করা আমলের সময়ই দৈনিক Productive Time-এ যুক্ত হয়।
             </div>
           )}
 
           {/* Quick Presets */}
           <div>
-            <div className="text-[11px] font-medium text-[#8EA39A] mb-2">দ্রুত সময় নির্বাচন (Quick Presets)</div>
+            <div className="text-[11px] font-medium text-muted mb-2">দ্রুত সময় নির্বাচন (Quick Presets)</div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {QUICK_PRESETS.map((p) => {
                 const selected = currentMinutes === p.minutes;
@@ -121,11 +121,11 @@ export default function TimePickerSheet({
                     onClick={() => handleSelectPreset(p.minutes)}
                     className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-medium border transition-all flex items-center justify-center gap-1 ${
                       selected
-                        ? 'bg-[#34D399]/20 border-[#34D399]/50 text-[#B6F5D8]'
-                        : 'glass-2 hover:border-white/25 text-[#EDF4F0]'
+                        ? 'bg-accent/20 border-accent/50 text-accent-strong'
+                        : 'glass-2 hover:border-line-2 text-text'
                     }`}
                   >
-                    {selected && <Check className="w-3.5 h-3.5 text-[#34D399] shrink-0" />}
+                    {selected && <Check className="w-3.5 h-3.5 text-accent shrink-0" />}
                     <span>{p.label}</span>
                   </button>
                 );
@@ -134,17 +134,17 @@ export default function TimePickerSheet({
           </div>
 
           {/* Custom Hours + Minutes */}
-          <div className="pt-3 border-t border-white/10 space-y-3">
+          <div className="pt-3 border-t border-line-1 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium text-[#8EA39A]">কাস্টম সময় (Custom Time)</span>
-              <span className="text-xs font-mono text-[#34D399] tabular-nums">
+              <span className="text-[11px] font-medium text-muted">কাস্টম সময় (Custom Time)</span>
+              <span className="text-xs font-mono text-accent tabular-nums">
                 {parsedTotal > 0 ? formatMinutesBn(parsedTotal) : 'সময় নেই'}
               </span>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] text-[#8EA39A] mb-1">ঘণ্টা (Hours)</label>
+                <label className="block text-[11px] text-muted mb-1">ঘণ্টা (Hours)</label>
                 <Input
                   type="number"
                   min={0}
@@ -155,7 +155,7 @@ export default function TimePickerSheet({
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-[#8EA39A] mb-1">মিনিট (Minutes)</label>
+                <label className="block text-[11px] text-muted mb-1">মিনিট (Minutes)</label>
                 <Input
                   type="number"
                   min={0}

@@ -183,6 +183,8 @@ export interface MemberAccount extends PrivacySettings {
   updatedAt: string;
   contact?: Contact | null;
   assignedContactIds?: string[];
+  themePreference?: 'forest' | 'ivory' | 'orchid' | 'auto' | null;
+  textScale?: 'sm' | 'md' | 'lg' | null;
 }
 
 export interface PublicProfileData {

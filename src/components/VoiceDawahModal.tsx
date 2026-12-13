@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -20,10 +20,14 @@ import {
   Volume2,
   RotateCcw,
   Upload,
+  WifiOff,
+  RefreshCw,
 } from 'lucide-react';
 import { AiVoiceEntry, CustomCategory, STAGES, Priority } from '../types';
 import { apiFetch } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
+import { useVoiceRecorder } from '../hooks/useVoiceRecorder';
+import { isAndroidBrowser } from '../lib/voicePrefs';
 
 interface VoiceDawahModalProps {
   open: boolean;
@@ -36,6 +40,7 @@ interface VoiceDawahModalProps {
     categoryTags?: string[];
   };
   initialPendingEntry?: AiVoiceEntry | null;
+  initialTranscription?: string | null;
   allCategories?: CustomCategory[];
   onApproved?: () => void;
 }
@@ -45,6 +50,7 @@ export default function VoiceDawahModal({
   onOpenChange,
   member,
   initialPendingEntry = null,
+  initialTranscription = null,
   allCategories: providedCategories,
   onApproved,
 }: VoiceDawahModalProps) {
@@ -52,25 +58,13 @@ export default function VoiceDawahModal({
   // Workflow steps: 'record' -> 'transcribed' -> 'review' -> 'done'
   const [step, setStep] = useState<'record' | 'transcribed' | 'review' | 'done'>('record');
 
-  // Audio recording & live speech state
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const [audioUrl, setAudioUrl] = useState<string | null>(null);
-  const [audioBase64, setAudioBase64] = useState<string | null>(null);
-  const [audioMimeType, setAudioMimeType] = useState<string>('audio/webm');
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const speechRecRef = useRef<any>(null);
-  const liveTranscriptRef = useRef<string>('');
-  const chunksRef = useRef<BlobPart[]>([]);
-  const timerRef = useRef<number | null>(null);
-
   // Transcription & AI state
   const [originalTranscription, setOriginalTranscription] = useState('');
   const [editedTranscription, setEditedTranscription] = useState('');
-  const [transcribing, setTranscribing] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [savingApproval, setSavingApproval] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [transcribeMeta, setTranscribeMeta] = useState<string | null>(null);
 
   // Review screen state
   const [pendingEntry, setPendingEntry] = useState<AiVoiceEntry | null>(null);
@@ -83,13 +77,28 @@ export default function VoiceDawahModal({
   const [selfVsAdminComparison, setSelfVsAdminComparison] = useState<string | null>(null);
   const [monitoringConsented, setMonitoringConsented] = useState<boolean>(false);
 
+  const recorder = useVoiceRecorder({
+    mode: 'note',
+    maxDurationSec: 300,
+    onTranscribed: ({ transcription, modelUsed, latencyMs }) => {
+      setOriginalTranscription(transcription);
+      setEditedTranscription(transcription);
+      setTranscribeMeta(
+        modelUsed ? `Gemini (${modelUsed}${latencyMs ? ` · ${(latencyMs / 1000).toFixed(1)}s` : ''})` : null
+      );
+      setStep('transcribed');
+    },
+  });
+
   // Reset or load initial pending entry when modal opens
   useEffect(() => {
     if (!open) {
-      stopMediaStream();
+      if (recorder.isRecording) recorder.stopRecording();
       return;
     }
-    setError(null);
+    setLocalError(null);
+    recorder.clearError();
+    setTranscribeMeta(null);
 
     if (initialPendingEntry) {
       setPendingEntry(initialPendingEntry);
@@ -108,14 +117,18 @@ export default function VoiceDawahModal({
           .then((cats) => setCategories(Array.isArray(cats) ? cats : []))
           .catch(() => {});
       }
+    } else if (initialTranscription && initialTranscription.trim()) {
+      setStep('transcribed');
+      setPendingEntry(null);
+      setOriginalTranscription(initialTranscription.trim());
+      setEditedTranscription(initialTranscription.trim());
+      recorder.resetAudio();
     } else {
       setStep('record');
       setPendingEntry(null);
       setOriginalTranscription('');
       setEditedTranscription('');
-      setAudioUrl(null);
-      setAudioBase64(null);
-      setRecordingSeconds(0);
+      recorder.resetAudio();
       setSelectedCategoryIds(new Set());
       setEditableObservations([]);
       setApplyStage('');
@@ -124,236 +137,24 @@ export default function VoiceDawahModal({
       setSelfVsAdminComparison(null);
       setMonitoringConsented(false);
     }
-  }, [open, initialPendingEntry]);
-
-  const stopMediaStream = () => {
-    if (timerRef.current) {
-      window.clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    if (speechRecRef.current) {
-      try {
-        speechRecRef.current.stop();
-      } catch {
-        // ignore
-      }
-      speechRecRef.current = null;
-    }
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      try {
-        if (mediaRecorderRef.current.state === 'recording') {
-          mediaRecorderRef.current.requestData?.();
-        }
-        mediaRecorderRef.current.stop();
-      } catch {
-        try {
-          mediaRecorderRef.current.stream.getTracks().forEach((t) => t.stop());
-        } catch {
-          // ignore
-        }
-      }
-    }
-    setIsRecording(false);
-  };
-
-  const transcribeAudioPayload = async (b64: string, mime: string) => {
-    if (!b64) {
-      setError('অডিও ডাটা প্রস্তুত হয়নি। অনুগ্রহ করে আবার রেকর্ড করুন বা অডিও ফাইল আপলোড করুন।');
-      return;
-    }
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 45000);
-    try {
-      setTranscribing(true);
-      setError(null);
-      const res = await apiFetch('/api/ai/transcribe', {
-        method: 'POST',
-        signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ audioBase64: b64, mimeType: mime }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'ট্রান্সক্রিপশন ব্যর্থ হয়েছে');
-      setOriginalTranscription(data.transcription);
-      setEditedTranscription(data.transcription);
-      setStep('transcribed');
-    } catch (err: any) {
-      if (err?.name === 'AbortError') {
-        setError('ভয়েস ট্রান্সক্রিপশনে বেশি সময় লাগছে। আবার চেষ্টা করুন অথবা নিচে সরাসরি বাংলা লিখুন।');
-      } else {
-        setError(err?.message || 'ভয়েস থেকে টেক্সট রূপান্তর ব্যর্থ হয়েছে। নিচে সরাসরি বাংলা লিখতে পারেন।');
-      }
-    } finally {
-      window.clearTimeout(timeoutId);
-      setTranscribing(false);
-    }
-  };
+  }, [open, initialPendingEntry, initialTranscription]);
 
   const handleAudioFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setError(null);
-    const mime = (file.type || 'audio/webm').split(';')[0];
-    setAudioMimeType(mime);
-    setAudioUrl(URL.createObjectURL(file));
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === 'string') {
-        setAudioBase64(reader.result);
-        transcribeAudioPayload(reader.result, mime);
-      }
-    };
-    reader.readAsDataURL(file);
+    setLocalError(null);
+    recorder.transcribeUploadedFile(file);
     e.target.value = '';
-  };
-
-  const startRecording = async () => {
-    try {
-      setError(null);
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        setError('আপনার ব্রাউজারে মাইক্রোফোন রেকর্ডিং সমর্থিত নয়। অডিও ফাইল আপলোড করুন অথবা নিচে সরাসরি বাংলা টেক্সট লিখুন।');
-        return;
-      }
-
-      try {
-        if (navigator.permissions && navigator.permissions.query) {
-          const perm = await navigator.permissions.query({ name: 'microphone' as PermissionName });
-          if (perm.state === 'denied') {
-            setError('মাইক্রোফোন অনুমতি বন্ধ রয়েছে। ব্রাউজারের অ্যাড্রেস বার থেকে মাইক্রোফোন Allow করে পেজ রিফ্রেশ করুন, অথবা অডিও ফাইল আপলোড / নিচে টেক্সট লিখুন।');
-            return;
-          }
-        }
-      } catch {
-        // Ignore permissions API errors in browsers that do not support microphone query
-      }
-
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
-      const chosenType = preferredTypes.find((t) => MediaRecorder.isTypeSupported(t)) || '';
-      let recorder: MediaRecorder;
-      try {
-        recorder = chosenType
-          ? new MediaRecorder(stream, { mimeType: chosenType, audioBitsPerSecond: 32000 })
-          : new MediaRecorder(stream, { audioBitsPerSecond: 32000 });
-      } catch {
-        recorder = chosenType ? new MediaRecorder(stream, { mimeType: chosenType }) : new MediaRecorder(stream);
-      }
-
-      liveTranscriptRef.current = '';
-      const existingBeforeStart = editedTranscription.trim();
-
-      // Start live browser Bengali SpeechRecognition alongside MediaRecorder for instant text
-      const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-      if (SpeechRec) {
-        try {
-          const rec = new SpeechRec();
-          rec.lang = 'bn-BD';
-          rec.continuous = true;
-          rec.interimResults = true;
-          let finalAccum = existingBeforeStart ? `${existingBeforeStart} ` : '';
-          rec.onresult = (event: any) => {
-            let interim = '';
-            for (let i = event.resultIndex; i < event.results.length; i++) {
-              const part = event.results[i][0]?.transcript || '';
-              if (event.results[i].isFinal) {
-                finalAccum += `${part} `;
-              } else {
-                interim += part;
-              }
-            }
-            const combined = (finalAccum + interim).trim();
-            if (combined) {
-              liveTranscriptRef.current = combined;
-              setEditedTranscription(combined);
-              if (!originalTranscription) setOriginalTranscription(combined);
-            }
-          };
-          rec.onerror = () => {
-            // Silent fallback to server audio transcription on stop
-          };
-          rec.start();
-          speechRecRef.current = rec;
-        } catch {
-          speechRecRef.current = null;
-        }
-      }
-
-      chunksRef.current = [];
-      recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
-      };
-
-      recorder.onstop = async () => {
-        const mime = (recorder.mimeType || chosenType || 'audio/webm').split(';')[0];
-        const blob = new Blob(chunksRef.current, { type: mime });
-        stream.getTracks().forEach((t) => t.stop());
-
-        if (blob.size < 100) {
-          setError('কোনো অডিও রেকর্ড হয়নি। অনুগ্রহ করে অন্তত ১-২ সেকেন্ড কথা বলুন অথবা অডিও ফাইল আপলোড করুন।');
-          return;
-        }
-
-        setAudioMimeType(mime);
-        setAudioUrl(URL.createObjectURL(blob));
-
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          if (typeof reader.result === 'string') {
-            setAudioBase64(reader.result);
-            // If live Bengali SpeechRecognition already captured text, show immediately without waiting!
-            // Otherwise automatically transcribe via Gemini audio API with timeout protection.
-            if (liveTranscriptRef.current.trim().length >= 3) {
-              setOriginalTranscription(liveTranscriptRef.current.trim());
-              setEditedTranscription(liveTranscriptRef.current.trim());
-              setStep('transcribed');
-            } else {
-              transcribeAudioPayload(reader.result, mime);
-            }
-          }
-        };
-        reader.readAsDataURL(blob);
-      };
-
-      mediaRecorderRef.current = recorder;
-      recorder.start(250);
-      setIsRecording(true);
-      setRecordingSeconds(0);
-      timerRef.current = window.setInterval(() => {
-        setRecordingSeconds((prev) => prev + 1);
-      }, 1000);
-    } catch (err: any) {
-      const name = String(err?.name || '');
-      const msg = String(err?.message || '').toLowerCase();
-      if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-        setError('ডিভাইসে কোনো মাইক্রোফোন পাওয়া যায়নি। অডিও ফাইল আপলোড করুন অথবা নিচে সরাসরি বাংলা টেক্সট লিখুন।');
-      } else if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || msg.includes('denied') || msg.includes('permission')) {
-        setError('মাইক্রোফোন ব্যবহারের অনুমতি পাওয়া যায়নি। ব্রাউজার সেটিংস থেকে মাইক্রোফোন Allow করুন অথবা অডিও ফাইল আপলোড / নিচে টেক্সট লিখুন।');
-      } else {
-        setError('মাইক্রোফোন চালু করা যায়নি। অডিও ফাইল আপলোড করুন অথবা নিচে সরাসরি বাংলা টেক্সট লিখুন।');
-      }
-    }
-  };
-
-  const stopRecording = () => {
-    stopMediaStream();
-  };
-
-  const handleTranscribeAudio = async () => {
-    if (!audioBase64) {
-      setError('প্রথমে ভয়েস রেকর্ড করুন অথবা অডিও ফাইল আপলোড করুন।');
-      return;
-    }
-    await transcribeAudioPayload(audioBase64, audioMimeType);
   };
 
   const handleAnalyzeText = async () => {
     if (!editedTranscription.trim()) {
-      setError('অনুগ্রহ করে বাংলা পর্যবেক্ষণ নোট লিখুন বা ভয়েস রেকর্ড করুন।');
+      setLocalError('অনুগ্রহ করে বাংলা পর্যবেক্ষণ নোট লিখুন বা ভয়েস রেকর্ড করুন।');
       return;
     }
     try {
       setAnalyzing(true);
-      setError(null);
+      setLocalError(null);
       const res = await apiFetch('/api/ai/analyze-voice', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -382,7 +183,7 @@ export default function VoiceDawahModal({
       setMonitoringConsented(Boolean(data.monitoringConsented));
       setStep('review');
     } catch (err: any) {
-      setError(err.message || 'AI বিশ্লেষণ করতে সমস্যা হয়েছে।');
+      setLocalError(err.message || 'AI বিশ্লেষণ করতে সমস্যা হয়েছে।');
     } finally {
       setAnalyzing(false);
     }
@@ -401,7 +202,7 @@ export default function VoiceDawahModal({
     if (!pendingEntry) return;
     try {
       setSavingApproval(true);
-      setError(null);
+      setLocalError(null);
       const updates = pendingEntry.indicatorUpdates || {};
       const res = await apiFetch(`/api/ai/voice-entries/${pendingEntry.id}/approve`, {
         method: 'POST',
@@ -424,7 +225,7 @@ export default function VoiceDawahModal({
       setStep('done');
       if (onApproved) onApproved();
     } catch (err: any) {
-      setError(err.message || 'অনুমোদন সংরক্ষণে সমস্যা হয়েছে।');
+      setLocalError(err.message || 'অনুমোদন সংরক্ষণে সমস্যা হয়েছে।');
     } finally {
       setSavingApproval(false);
     }
@@ -449,28 +250,43 @@ export default function VoiceDawahModal({
     return `${m}:${s}`;
   };
 
+  const displayError = localError || recorder.error?.message || null;
+  const android = isAndroidBrowser();
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-lg text-[#EDF4F0]">
-            <Mic className="w-5 h-5 text-[#34D399]" />
+          <DialogTitle className="flex items-center gap-2 text-lg text-text">
+            <Mic className="w-5 h-5 text-accent" />
             <span>AI ভয়েস নোট ও প্রোফাইল আপডেট</span>
           </DialogTitle>
-          <DialogDescription className="text-xs text-[#8EA39A]">
-            সদস্য: <span className="text-[#B6F5D8] font-medium">{member.name}</span> · ID:{' '}
+          <DialogDescription className="text-xs text-muted">
+            সদস্য: <span className="text-accent-strong font-medium">{member.name}</span> · ID:{' '}
             <span className="font-mono">{member.id.slice(0, 8)}</span>
           </DialogDescription>
         </DialogHeader>
 
-        {error && (
-          <div className="p-3 rounded-xl bg-rose-500/12 border border-rose-400/30 text-rose-300 text-xs flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{error}</span>
+        {displayError && (
+          <div className="p-3 rounded-xl bg-bad-soft border border-bad-line text-bad text-xs flex flex-wrap items-start justify-between gap-2">
+            <div className="flex items-start gap-2 flex-1 min-w-0">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{displayError}</span>
+            </div>
+            {recorder.recordedBlobs.length > 0 && !recorder.isTranscribing && (
+              <button
+                type="button"
+                onClick={() => recorder.retryTranscription()}
+                className="px-2.5 py-1 rounded-lg bg-surface-2 hover:bg-surface-3 text-text text-[11px] flex items-center gap-1 shrink-0"
+              >
+                <RefreshCw className="w-3 h-3" />
+                আবার চেষ্টা করুন
+              </button>
+            )}
           </div>
         )}
 
-        <div className="p-3 rounded-xl bg-[#34D399]/10 border border-[#34D399]/25 text-[#B6F5D8] text-[11px] leading-relaxed">
+        <div className="p-3 rounded-xl bg-accent/10 border border-accent/25 text-accent-strong text-[11px] leading-relaxed">
           {user?.role === 'member'
             ? 'আপনার ভয়েস নোট বিশ্লেষণের পর আপনার চূড়ান্ত অনুমোদন ছাড়া কোনো তথ্য পরিবর্তন হবে না।'
             : 'সদস্যের Self Report এবং Admin Observation আলাদা রাখা হয়েছে। অনুমোদনের আগে কোনো তথ্য পরিবর্তন হবে না।'}
@@ -482,16 +298,16 @@ export default function VoiceDawahModal({
             <div className="p-4 rounded-2xl glass-2 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h4 className="text-sm font-medium text-[#EDF4F0]">১. বাংলায় ভয়েস নোট রেকর্ড করুন</h4>
-                  <p className="text-xs text-[#8EA39A] mt-0.5">
-                    সদস্যের সালাহ, মসজিদ, ইলমি মুহাজারা, পাঠচক্র বা যোগাযোগ সম্পর্কে স্বাভাবিকভাবে বলুন।
+                  <h4 className="text-sm font-medium text-text">১. বাংলায় ভয়েস নোট রেকর্ড করুন</h4>
+                  <p className="text-xs text-muted mt-0.5">
+                    সর্বোচ্চ ৫ মিনিট · সদস্যের সালাহ, মসজিদ, ইলমি মুহাজারা বা যোগাযোগ সম্পর্কে বলুন।
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {!isRecording ? (
+                  {!recorder.isRecording ? (
                     <>
-                      <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-[#C6D5CE] cursor-pointer min-h-[40px] transition-colors">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-surface-2 hover:bg-surface-2 border border-line-1 text-text cursor-pointer min-h-[40px] transition-colors">
                         <Upload className="w-3.5 h-3.5" />
                         অডিও ফাইল
                         <input
@@ -503,7 +319,7 @@ export default function VoiceDawahModal({
                       </label>
                       <Button
                         type="button"
-                        onClick={startRecording}
+                        onClick={() => recorder.startRecording()}
                         className="gap-2 min-h-[40px]"
                       >
                         <Mic className="w-4 h-4" />
@@ -513,59 +329,98 @@ export default function VoiceDawahModal({
                   ) : (
                     <Button
                       type="button"
-                      onClick={stopRecording}
+                      onClick={() => recorder.stopRecording()}
                       variant="destructive"
                       className="gap-2 min-h-[40px]"
                     >
                       <Square className="w-4 h-4" />
-                      থামান ({formatTimer(recordingSeconds)})
+                      থামান ({formatTimer(recorder.recordingSeconds)})
                     </Button>
                   )}
                 </div>
               </div>
 
-              {isRecording && (
-                <div className="flex items-center justify-between gap-3 pt-1">
-                  <div className="text-xs text-rose-300 font-mono tabular-nums">
-                    রেকর্ডিং চলছে: {formatTimer(recordingSeconds)}
+              {!android && (
+                <label className="inline-flex items-center gap-2 text-[11px] text-muted cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={recorder.livePreviewEnabled}
+                    onChange={(e) => recorder.setLivePreviewEnabled(e.target.checked)}
+                    disabled={recorder.isRecording}
+                    className="accent-accent"
+                  />
+                  <span>লাইভ প্রিভিউ (SpeechRecognition) — চূড়ান্ত টেক্সট Gemini থেকে আসবে</span>
+                </label>
+              )}
+
+              {recorder.isRecording && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="text-xs text-bad font-mono tabular-nums">
+                      রেকর্ডিং চলছে: {formatTimer(recorder.recordingSeconds)} / 05:00
+                    </div>
+                    <div className="flex items-end gap-1 h-6" aria-hidden="true">
+                      {[0.45, 0.7, 1, 0.8, 0.6, 0.35].map((mult, i) => {
+                        const h = Math.max(4, Math.round((0.18 + recorder.audioLevel * mult) * 22));
+                        return (
+                          <span
+                            key={i}
+                            className="w-1 rounded-full bg-accent transition-all duration-75"
+                            style={{ height: `${h}px` }}
+                          />
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="flex items-end gap-1 h-6" aria-hidden="true">
-                    {[0, 0.14, 0.28, 0.1, 0.22, 0.05].map((delay, i) => (
-                      <span
-                        key={i}
-                        className="w-1 h-5 rounded-full bg-rose-400 mic-wave-bar"
-                        style={{ animationDelay: `${delay}s` }}
-                      />
-                    ))}
-                  </div>
+                  {recorder.livePreviewText && (
+                    <div className="text-[11px] text-muted italic truncate">
+                      লাইভ প্রিভিউ: {recorder.livePreviewText}
+                    </div>
+                  )}
                 </div>
               )}
 
-              {audioUrl && !isRecording && (
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2 border-t border-white/10">
+              {recorder.audioUrl && !recorder.isRecording && (
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2 border-t border-line-1">
                   <div className="flex items-center gap-2 flex-1">
-                    <Volume2 className="w-4 h-4 text-[#34D399] shrink-0" />
-                    <audio controls src={audioUrl} className="h-9 w-full" />
+                    <Volume2 className="w-4 h-4 text-accent shrink-0" />
+                    <audio controls src={recorder.audioUrl} className="h-9 w-full" />
                   </div>
                   <Button
                     type="button"
-                    onClick={handleTranscribeAudio}
-                    disabled={transcribing}
+                    onClick={() => recorder.retryTranscription()}
+                    disabled={recorder.isTranscribing}
                     variant="outline"
                     className="gap-2 shrink-0 min-h-[40px]"
                   >
-                    {transcribing ? (
+                    {recorder.isTranscribing ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
                         রূপান্তর হচ্ছে...
                       </>
                     ) : (
                       <>
-                        <Sparkles className="w-4 h-4 text-[#34D399]" />
+                        <Sparkles className="w-4 h-4 text-accent" />
                         টেক্সটে রূপান্তর করুন
                       </>
                     )}
                   </Button>
+                </div>
+              )}
+
+              {recorder.offlineQueue.length > 0 && (
+                <div className="p-2.5 rounded-xl bg-soon/10 border border-soon/30 flex items-center justify-between gap-2 text-[11px] text-soon">
+                  <span className="flex items-center gap-1.5">
+                    <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                    অফলাইন কিউ-তে {recorder.offlineQueue.length}টি অডিও জমা আছে
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => recorder.retryOfflineItem(recorder.offlineQueue[0].id)}
+                    className="px-2 py-1 rounded-lg bg-soon/20 hover:bg-soon/30 text-text font-medium"
+                  >
+                    এখন পাঠান
+                  </button>
                 </div>
               )}
             </div>
@@ -573,16 +428,18 @@ export default function VoiceDawahModal({
             {/* Editable Bengali Transcription Box (visible before AI analysis) */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-[#8EA39A]">
+                <label className="text-xs font-medium text-muted">
                   ২. বাংলা ট্রান্সক্রিপশন (বিশ্লেষণের আগে সম্পাদনা করতে পারবেন)
                 </label>
-                {transcribing ? (
-                  <span className="text-[11px] text-[#34D399] flex items-center gap-1">
+                {recorder.isTranscribing ? (
+                  <span className="text-[11px] text-accent flex items-center gap-1">
                     <Loader2 className="w-3 h-3 animate-spin" />
                     বাংলায় রূপান্তর হচ্ছে...
                   </span>
                 ) : step === 'transcribed' ? (
-                  <span className="text-[11px] text-[#34D399]">ট্রান্সক্রিপশন সম্পন্ন</span>
+                  <span className="text-[11px] text-accent">
+                    {transcribeMeta ? `সম্পন্ন · ${transcribeMeta}` : 'ট্রান্সক্রিপশন সম্পন্ন'}
+                  </span>
                 ) : null}
               </div>
               <textarea
@@ -593,7 +450,7 @@ export default function VoiceDawahModal({
                   if (!originalTranscription) setOriginalTranscription(e.target.value);
                 }}
                 placeholder="উদাহরণ: এই ভাই এখন নিয়মিত মসজিদে আসে, ইলমি মুহাজারায় মাঝে মাঝে আসে, বয়ানে উপস্থিত হয় এবং ফোন দিলে কথা বলা যায়।"
-                className="w-full rounded-xl forest-input p-3 text-sm text-[#EDF4F0] placeholder:text-[#5D726A]"
+                className="w-full rounded-xl forest-input p-3 text-sm text-text placeholder:text-faint"
               />
             </div>
 
@@ -629,11 +486,11 @@ export default function VoiceDawahModal({
             {/* Member & Transcription Summary */}
             <div className="p-4 rounded-2xl glass-2 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#8EA39A]">মূল ভয়েস ট্রান্সক্রিপশন</span>
+                <span className="text-xs font-semibold text-muted">মূল ভয়েস ট্রান্সক্রিপশন</span>
                 <button
                   type="button"
                   onClick={() => setIsEditingInReview(!isEditingInReview)}
-                  className="text-xs text-[#34D399] hover:underline flex items-center gap-1"
+                  className="text-xs text-accent hover:underline flex items-center gap-1"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   {isEditingInReview ? 'সম্পাদনা শেষ' : 'সম্পাদনা (Edit)'}
@@ -644,23 +501,23 @@ export default function VoiceDawahModal({
                   rows={3}
                   value={editedTranscription}
                   onChange={(e) => setEditedTranscription(e.target.value)}
-                  className="w-full rounded-xl forest-input p-2.5 text-sm text-[#EDF4F0]"
+                  className="w-full rounded-xl forest-input p-2.5 text-sm text-text"
                 />
               ) : (
-                <p className="text-sm text-[#EDF4F0] leading-relaxed">“{editedTranscription}”</p>
+                <p className="text-sm text-text leading-relaxed">“{editedTranscription}”</p>
               )}
             </div>
 
             {monitoringConsented && selfVsAdminComparison && (
-              <div className="p-4 rounded-2xl bg-[#34D399]/10 border border-[#34D399]/30 space-y-1.5">
-                <div className="eyebrow text-[#34D399]">Self Report ↔ Admin Observation</div>
-                <p className="text-xs text-[#EDF4F0]/90 leading-relaxed">{selfVsAdminComparison}</p>
+              <div className="p-4 rounded-2xl bg-accent/10 border border-accent/30 space-y-1.5">
+                <div className="eyebrow text-accent">Self Report ↔ Admin Observation</div>
+                <p className="text-xs text-text/90 leading-relaxed">{selfVsAdminComparison}</p>
               </div>
             )}
 
             {/* AI-Understood Observations */}
             <div className="space-y-2">
-              <h4 className="eyebrow text-[#8EA39A]">
+              <h4 className="eyebrow text-muted">
                 AI-অনুধাবিত পর্যবেক্ষণ (Observations)
               </h4>
               <div className="space-y-1.5">
@@ -674,10 +531,10 @@ export default function VoiceDawahModal({
                           next[idx] = e.target.value;
                           setEditableObservations(next);
                         }}
-                        className="flex-1 rounded-xl forest-input px-3 py-1.5 text-xs text-[#EDF4F0]"
+                        className="flex-1 rounded-xl forest-input px-3 py-1.5 text-xs text-text"
                       />
                     ) : (
-                      <div className="text-xs text-[#EDF4F0]/90 glass-2 rounded-xl px-3 py-2 w-full">
+                      <div className="text-xs text-text/90 glass-2 rounded-xl px-3 py-2 w-full">
                         • {obs}
                       </div>
                     )}
@@ -688,10 +545,10 @@ export default function VoiceDawahModal({
 
             {/* Existing Indicators */}
             <div className="space-y-1.5">
-              <h4 className="eyebrow text-[#8EA39A]">
+              <h4 className="eyebrow text-muted">
                 বিদ্যমান ইনডিকেটর (Existing Indicators)
               </h4>
-              <div className="text-xs text-[#8EA39A]">
+              <div className="text-xs text-muted">
                 {(pendingEntry.existingIndicators || []).length > 0
                   ? pendingEntry.existingIndicators.map((c) => c.banglaName || c.name).join(' · ')
                   : 'এখনো কোনো ক্যাটাগরি যুক্ত নেই'}
@@ -700,11 +557,11 @@ export default function VoiceDawahModal({
 
             {/* Newly Suggested Indicators */}
             <div className="space-y-2">
-              <h4 className="eyebrow text-[#34D399]">
+              <h4 className="eyebrow text-accent">
                 নতুন প্রস্তাবিত ইনডিকেটর (ডাটাবেস ক্যাটাগরি আইডিসহ)
               </h4>
               {(pendingEntry.suggestedIndicators || []).length === 0 ? (
-                <p className="text-xs text-[#8EA39A]">কোনো নিশ্চিত নতুন ক্যাটাগরি প্রস্তাবিত হয়নি।</p>
+                <p className="text-xs text-muted">কোনো নিশ্চিত নতুন ক্যাটাগরি প্রস্তাবিত হয়নি।</p>
               ) : (
                 <div className="space-y-2">
                   {pendingEntry.suggestedIndicators.map((sug) => {
@@ -714,26 +571,26 @@ export default function VoiceDawahModal({
                         key={sug.categoryId}
                         className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
                           checked
-                            ? 'bg-[#34D399]/12 border-[#34D399]/40'
-                            : 'glass-2 hover:border-white/25'
+                            ? 'bg-accent/12 border-accent/40'
+                            : 'glass-2 hover:border-line-2'
                         }`}
                       >
                         <input
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleCategory(sug.categoryId)}
-                          className="mt-1 accent-[#34D399]"
+                          className="mt-1 accent-accent"
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-sm font-medium text-[#EDF4F0]">
+                            <span className="text-sm font-medium text-text">
                               {sug.banglaName || sug.name}
                             </span>
-                            <span className="text-[11px] font-mono tabular-nums text-[#8EA39A]">
+                            <span className="text-[11px] font-mono tabular-nums text-muted">
                               ID: {sug.categoryId.slice(0, 8)} · {Math.round((sug.confidence || 0.85) * 100)}%
                             </span>
                           </div>
-                          <p className="text-xs text-[#8EA39A] mt-0.5">{sug.reason}</p>
+                          <p className="text-xs text-muted mt-0.5">{sug.reason}</p>
                         </div>
                       </label>
                     );
@@ -745,7 +602,7 @@ export default function VoiceDawahModal({
             {/* Uncertain Observations (Requires Confirmation, NOT auto-selected) */}
             {(pendingEntry.uncertainObservations || []).length > 0 && (
               <div className="space-y-2">
-                <h4 className="eyebrow text-[#F4A85E] flex items-center gap-1.5">
+                <h4 className="eyebrow text-soon flex items-center gap-1.5">
                   <AlertTriangle className="w-3.5 h-3.5" />
                   নিশ্চিতকরণ প্রয়োজন (Uncertain Observations — স্বয়ংক্রিয়ভাবে নির্বাচিত নয়)
                 </h4>
@@ -757,15 +614,15 @@ export default function VoiceDawahModal({
                         key={idx}
                         className="p-3 rounded-xl glass-hot space-y-1.5"
                       >
-                        <div className="text-xs text-[#E8CD92] font-medium">“{u.statement}”</div>
-                        <div className="text-xs text-[#8EA39A]">{u.question}</div>
+                        <div className="text-xs text-gold font-medium">“{u.statement}”</div>
+                        <div className="text-xs text-muted">{u.question}</div>
                         {u.possibleCategoryId && (
-                          <label className="inline-flex items-center gap-2 text-xs text-[#F4A85E] cursor-pointer pt-1">
+                          <label className="inline-flex items-center gap-2 text-xs text-soon cursor-pointer pt-1">
                             <input
                               type="checkbox"
                               checked={checked}
                               onChange={() => toggleCategory(u.possibleCategoryId!)}
-                              className="accent-[#F4A85E]"
+                              className="accent-soon"
                             />
                             <span>সম্ভাব্য ক্যাটাগরি যুক্ত করুন: {u.possibleCategoryName}</span>
                           </label>
@@ -779,19 +636,19 @@ export default function VoiceDawahModal({
 
             {/* Manual/Additional Category Picker when Editing */}
             {isEditingInReview && categories.length > 0 && (
-              <div className="space-y-2 pt-2 border-t border-white/10">
-                <h4 className="text-xs font-semibold text-[#8EA39A]">সব ক্যাটাগরি থেকে নির্বাচন/সংশোধন</h4>
+              <div className="space-y-2 pt-2 border-t border-line-1">
+                <h4 className="text-xs font-semibold text-muted">সব ক্যাটাগরি থেকে নির্বাচন/সংশোধন</h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto p-1">
                   {categories.map((cat) => (
                     <label
                       key={cat.id}
-                      className="flex items-center gap-2 text-xs text-[#EDF4F0]/85 p-2 rounded-xl glass-2 cursor-pointer"
+                      className="flex items-center gap-2 text-xs text-text/85 p-2 rounded-xl glass-2 cursor-pointer"
                     >
                       <input
                         type="checkbox"
                         checked={selectedCategoryIds.has(cat.id)}
                         onChange={() => toggleCategory(cat.id)}
-                        className="accent-[#34D399]"
+                        className="accent-accent"
                       />
                       <span className="truncate">{cat.banglaName || cat.name}</span>
                     </label>
@@ -803,38 +660,38 @@ export default function VoiceDawahModal({
             {/* Stage & Priority Suggested Updates */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-2xl glass-2">
               <div className="space-y-1">
-                <label className="text-[11px] text-[#8EA39A]">গ্রোথ স্টেজ আপডেট (ঐচ্ছিক)</label>
+                <label className="text-[11px] text-muted">গ্রোথ স্টেজ আপডেট (ঐচ্ছিক)</label>
                 <select
                   value={applyStage}
                   onChange={(e) => setApplyStage(e.target.value ? Number(e.target.value) : '')}
-                  className="w-full h-9 rounded-xl forest-input px-2.5 text-xs text-[#EDF4F0]"
+                  className="w-full h-9 rounded-xl forest-input px-2.5 text-xs text-text"
                 >
-                  <option value="" className="bg-[#0A1210]">বর্তমান স্টেজ অপরিবর্তিত ({member.currentStage || 1})</option>
+                  <option value="" className="bg-surface-solid">বর্তমান স্টেজ অপরিবর্তিত ({member.currentStage || 1})</option>
                   {STAGES.map((s, idx) => (
-                    <option key={idx} value={idx + 1} className="bg-[#0A1210]">
+                    <option key={idx} value={idx + 1} className="bg-surface-solid">
                       {idx + 1}. {s}
                     </option>
                   ))}
                 </select>
               </div>
               <div className="space-y-1">
-                <label className="text-[11px] text-[#8EA39A]">প্রায়োরিটি লেভেল (ঐচ্ছিক)</label>
+                <label className="text-[11px] text-muted">প্রায়োরিটি লেভেল (ঐচ্ছিক)</label>
                 <select
                   value={applyPriority}
                   onChange={(e) => setApplyPriority((e.target.value as Priority) || '')}
-                  className="w-full h-9 rounded-xl forest-input px-2.5 text-xs text-[#EDF4F0]"
+                  className="w-full h-9 rounded-xl forest-input px-2.5 text-xs text-text"
                 >
-                  <option value="" className="bg-[#0A1210]">অপরিবর্তিত</option>
-                  <option value="growing" className="bg-[#0A1210]">Growing</option>
-                  <option value="stable" className="bg-[#0A1210]">Stable</option>
-                  <option value="needs_attention" className="bg-[#0A1210]">Needs Attention</option>
-                  <option value="high_priority" className="bg-[#0A1210]">High Priority</option>
+                  <option value="" className="bg-surface-solid">অপরিবর্তিত</option>
+                  <option value="growing" className="bg-surface-solid">Growing</option>
+                  <option value="stable" className="bg-surface-solid">Stable</option>
+                  <option value="needs_attention" className="bg-surface-solid">Needs Attention</option>
+                  <option value="high_priority" className="bg-surface-solid">High Priority</option>
                 </select>
               </div>
             </div>
 
             {/* 3 Explicit Action Buttons: Approve, Edit, Cancel */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/10">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-line-1">
               <Button
                 type="button"
                 variant="destructive"
@@ -882,14 +739,14 @@ export default function VoiceDawahModal({
         {/* STEP 4: DONE */}
         {step === 'done' && (
           <div className="py-6 text-center space-y-4">
-            <div className="w-12 h-12 rounded-full bg-[#34D399]/18 border border-[#34D399]/35 text-[#34D399] flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 rounded-full bg-accent/18 border border-accent/35 text-accent flex items-center justify-center mx-auto">
               <Check className="w-6 h-6" />
             </div>
             <div className="space-y-1">
-              <h4 className="text-base font-semibold text-[#EDF4F0]">
+              <h4 className="text-base font-semibold text-text">
                 অনুমোদিত তথ্য ও AI গ্যাপ অ্যানালাইসিস সংরক্ষিত হয়েছে
               </h4>
-              <p className="text-xs text-[#8EA39A]">
+              <p className="text-xs text-muted">
                 {member.name}-এর প্রোফাইল, অডিট লগ এবং পরবর্তী দাওয়াহ গাইডেন্স সফলভাবে আপডেট হয়েছে।
               </p>
             </div>
@@ -899,9 +756,10 @@ export default function VoiceDawahModal({
                 variant="outline"
                 onClick={() => {
                   setStep('record');
+                  setOriginalTranscription('');
                   setEditedTranscription('');
-                  setAudioUrl(null);
-                  setAudioBase64(null);
+                  setTranscribeMeta(null);
+                  recorder.resetAudio();
                 }}
                 className="gap-1.5"
               >

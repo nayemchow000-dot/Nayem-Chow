@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router';
 import { useAuth } from '../contexts/AuthContext';
+import { useTheme } from '../contexts/ThemeContext';
 import { Lock, User, KeyRound, CheckCircle2, ArrowRight, Eye, EyeOff, UserPlus, MapPin, Phone } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
+import { ThemeSwitcher } from '../components/ThemeSwitcher';
 
 export default function Login() {
   const { login, register, user } = useAuth();
+  const { resolvedTheme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -85,12 +88,18 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen text-[#EDF4F0] flex flex-col justify-center items-center px-4 py-10 relative overflow-hidden">
-      {/* Midnight Forest Ambient Orbs & Ridge Backdrop */}
-      <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden" aria-hidden="true">
-        <div className="absolute -top-36 -left-32 w-[460px] h-[460px] rounded-full bg-[#34D399]/16 blur-[120px]" />
-        <div className="absolute top-1/4 -right-28 w-[380px] h-[380px] rounded-full bg-[#1C4A3F]/35 blur-[120px]" />
-        <div className="absolute -bottom-36 right-12 w-[420px] h-[420px] rounded-full bg-[#DD7B3C]/14 blur-[130px]" />
+    <div className="min-h-screen text-text flex flex-col justify-center items-center px-4 py-10 relative overflow-hidden">
+      {/* Midnight Forest Ambient Orbs (Forest theme only) */}
+      {resolvedTheme === 'forest' && (
+        <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden" aria-hidden="true">
+          <div className="absolute -top-36 -left-32 w-[460px] h-[460px] rounded-full bg-accent/16 blur-[120px]" />
+          <div className="absolute top-1/4 -right-28 w-[380px] h-[380px] rounded-full bg-moss/35 blur-[120px]" />
+          <div className="absolute -bottom-36 right-12 w-[420px] h-[420px] rounded-full bg-copper/14 blur-[130px]" />
+        </div>
+      )}
+
+      <div className="fixed top-4 right-4 z-20">
+        <ThemeSwitcher showScaleOnDesktop={false} />
       </div>
 
       <div className="w-full max-w-md relative z-10">
@@ -99,11 +108,11 @@ export default function Login() {
           <div className="flex justify-center mb-3.5">
             <BrandLogo size="lg" />
           </div>
-          <div className="eyebrow mb-1.5 text-[#34D399]">DAWAH TRACKING PORTAL</div>
-          <h1 className="text-3xl font-serif font-semibold tracking-tight text-[#EDF4F0] mb-1.5 leading-snug">
+          <div className="eyebrow mb-1.5 text-accent">DAWAH TRACKING PORTAL</div>
+          <h1 className="text-3xl font-serif font-semibold tracking-tight text-text mb-1.5 leading-snug">
             কোটবাড়ি দাওয়াহ মুভমেন্ট
           </h1>
-          <p className="text-xs sm:text-sm text-[#8EA39A] leading-relaxed">
+          <p className="text-xs sm:text-sm text-muted leading-relaxed">
             সদস্য ব্যক্তিগত ড্যাশবোর্ড ও ট্র্যাকিং পোর্টাল
           </p>
         </div>
@@ -116,7 +125,7 @@ export default function Login() {
             className={`flex-1 py-2.5 text-xs font-semibold rounded-xl transition-all flex items-center justify-center gap-1.5 ${
               activeTab === 'login'
                 ? 'forest-btn-primary'
-                : 'text-[#8EA39A] hover:text-[#EDF4F0]'
+                : 'text-muted hover:text-text'
             }`}
           >
             <KeyRound className="w-3.5 h-3.5" />
@@ -128,7 +137,7 @@ export default function Login() {
             className={`flex-1 py-2.5 text-xs font-semibold rounded-xl transition-all flex items-center justify-center gap-1.5 ${
               activeTab === 'register'
                 ? 'forest-btn-primary'
-                : 'text-[#8EA39A] hover:text-[#EDF4F0]'
+                : 'text-muted hover:text-text'
             }`}
           >
             <UserPlus className="w-3.5 h-3.5" />
@@ -139,7 +148,7 @@ export default function Login() {
         {/* Main Glass Card */}
         <div className="glass rounded-[22px] p-6 sm:p-7">
           {error && (
-            <div className="mb-5 p-3.5 rounded-xl bg-rose-500/12 border border-rose-400/30 text-rose-200 text-xs flex items-start gap-2.5 leading-relaxed">
+            <div className="mb-5 p-3.5 rounded-xl bg-bad-soft border border-bad-line text-bad-text text-xs flex items-start gap-2.5 leading-relaxed">
               <span className="text-base leading-none">⚠️</span>
               <p>{error}</p>
             </div>
@@ -148,11 +157,11 @@ export default function Login() {
           {activeTab === 'login' ? (
             <form onSubmit={handleLoginSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-[#EDF4F0]/90 mb-1.5">
+                <label className="block text-xs font-medium text-text/90 mb-1.5">
                   ইউজারনেম বা মোবাইল নম্বর
                 </label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8EA39A]">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-muted">
                     <User className="w-4 h-4" />
                   </div>
                   <input
@@ -160,18 +169,18 @@ export default function Login() {
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="যেমন: admin বা 01869090345"
-                    className="w-full pl-10 pr-4 py-2.5 forest-input rounded-xl text-xs text-[#EDF4F0] placeholder-[#5D726A] transition-all"
+                    className="w-full pl-10 pr-4 py-2.5 forest-input rounded-xl text-xs text-text placeholder-faint transition-all"
                     required
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#EDF4F0]/90 mb-1.5">
+                <label className="block text-xs font-medium text-text/90 mb-1.5">
                   পাসওয়ার্ড
                 </label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8EA39A]">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-muted">
                     <KeyRound className="w-4 h-4" />
                   </div>
                   <input
@@ -179,13 +188,13 @@ export default function Login() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="পাসওয়ার্ড লিখুন"
-                    className="w-full pl-10 pr-10 py-2.5 forest-input rounded-xl text-xs text-[#EDF4F0] placeholder-[#5D726A] transition-all"
+                    className="w-full pl-10 pr-10 py-2.5 forest-input rounded-xl text-xs text-text placeholder-faint transition-all"
                     required
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-[#8EA39A] hover:text-[#EDF4F0] transition-colors"
+                    className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-muted hover:text-text transition-colors"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -211,11 +220,11 @@ export default function Login() {
             /* Register Form */
             <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-medium text-[#EDF4F0]/90 mb-1">
-                  আপনার পূর্ণ নাম <span className="text-[#34D399]">*</span>
+                <label className="block text-xs font-medium text-text/90 mb-1">
+                  আপনার পূর্ণ নাম <span className="text-accent">*</span>
                 </label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8EA39A]">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-muted">
                     <User className="w-4 h-4" />
                   </div>
                   <input
@@ -223,18 +232,18 @@ export default function Login() {
                     value={regName}
                     onChange={(e) => setRegName(e.target.value)}
                     placeholder="যেমন: তানভীর হাসান ভাই"
-                    className="w-full pl-10 pr-4 py-2 forest-input rounded-xl text-xs text-[#EDF4F0] placeholder-[#5D726A]"
+                    className="w-full pl-10 pr-4 py-2 forest-input rounded-xl text-xs text-text placeholder-faint"
                     required
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#EDF4F0]/90 mb-1">
-                  মোবাইল নম্বর (ইউজার আইডি হবে) <span className="text-[#34D399]">*</span>
+                <label className="block text-xs font-medium text-text/90 mb-1">
+                  মোবাইল নম্বর (ইউজার আইডি হবে) <span className="text-accent">*</span>
                 </label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8EA39A]">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-muted">
                     <Phone className="w-4 h-4" />
                   </div>
                   <input
@@ -242,18 +251,18 @@ export default function Login() {
                     value={regPhone}
                     onChange={(e) => setRegPhone(e.target.value)}
                     placeholder="যেমন: 01712345678"
-                    className="w-full pl-10 pr-4 py-2 forest-input rounded-xl text-xs text-[#EDF4F0] placeholder-[#5D726A]"
+                    className="w-full pl-10 pr-4 py-2 forest-input rounded-xl text-xs text-text placeholder-faint"
                     required
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#EDF4F0]/90 mb-1">
+                <label className="block text-xs font-medium text-text/90 mb-1">
                   পছন্দের ইউজার আইডি (ঐচ্ছিক - খালি রাখলে মোবাইল নম্বর হবে)
                 </label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8EA39A]">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-muted">
                     <UserPlus className="w-4 h-4" />
                   </div>
                   <input
@@ -261,17 +270,17 @@ export default function Login() {
                     value={regUsername}
                     onChange={(e) => setRegUsername(e.target.value)}
                     placeholder="যেমন: tanvir_kotbari (খালিও রাখতে পারেন)"
-                    className="w-full pl-10 pr-4 py-2 forest-input rounded-xl text-xs text-[#EDF4F0] placeholder-[#5D726A]"
+                    className="w-full pl-10 pr-4 py-2 forest-input rounded-xl text-xs text-text placeholder-faint"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#EDF4F0]/90 mb-1">
+                <label className="block text-xs font-medium text-text/90 mb-1">
                   এলাকা / মহল্লা
                 </label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8EA39A]">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-muted">
                     <MapPin className="w-4 h-4" />
                   </div>
                   <input
@@ -279,17 +288,17 @@ export default function Login() {
                     value={regArea}
                     onChange={(e) => setRegArea(e.target.value)}
                     placeholder="যেমন: কোটবাড়ি / মণিপুর"
-                    className="w-full pl-10 pr-4 py-2 forest-input rounded-xl text-xs text-[#EDF4F0] placeholder-[#5D726A]"
+                    className="w-full pl-10 pr-4 py-2 forest-input rounded-xl text-xs text-text placeholder-faint"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#EDF4F0]/90 mb-1">
-                  নতুন পাসওয়ার্ড <span className="text-[#34D399]">*</span>
+                <label className="block text-xs font-medium text-text/90 mb-1">
+                  নতুন পাসওয়ার্ড <span className="text-accent">*</span>
                 </label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8EA39A]">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-muted">
                     <KeyRound className="w-4 h-4" />
                   </div>
                   <input
@@ -297,13 +306,13 @@ export default function Login() {
                     value={regPassword}
                     onChange={(e) => setRegPassword(e.target.value)}
                     placeholder="কমপক্ষে ৪ অক্ষরের পাসওয়ার্ড"
-                    className="w-full pl-10 pr-10 py-2 forest-input rounded-xl text-xs text-[#EDF4F0] placeholder-[#5D726A]"
+                    className="w-full pl-10 pr-10 py-2 forest-input rounded-xl text-xs text-text placeholder-faint"
                     required
                   />
                   <button
                     type="button"
                     onClick={() => setShowRegPassword(!showRegPassword)}
-                    className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-[#8EA39A] hover:text-[#EDF4F0] transition-colors"
+                    className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-muted hover:text-text transition-colors"
                   >
                     {showRegPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -329,8 +338,8 @@ export default function Login() {
         </div>
 
         {/* Security Notice */}
-        <div className="text-center mt-5 text-xs text-[#8EA39A] flex items-center justify-center gap-1.5">
-          <Lock className="w-3.5 h-3.5 text-[#34D399]" />
+        <div className="text-center mt-5 text-xs text-muted flex items-center justify-center gap-1.5">
+          <Lock className="w-3.5 h-3.5 text-accent" />
           <span>প্রতিটি সদস্যের ব্যক্তিগত ডাটা এনক্রিপ্টেড এবং সম্পূর্ণ নিরাপদ</span>
         </div>
       </div>

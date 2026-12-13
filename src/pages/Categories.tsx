@@ -202,19 +202,19 @@ export default function Categories() {
   return (
     <div className="flex flex-col lg:h-[calc(100vh-8rem)]">
       <div className="mb-6">
-        <div className="eyebrow text-[#34D399] mb-1">CAMPAIGN INDICATORS</div>
-        <h1 className="text-3xl font-serif text-[#EDF4F0]">Brother Categories</h1>
-        <p className="text-[#8EA39A] mt-1 text-sm">Manage campaigns and assign brothers to specific activities</p>
+        <div className="eyebrow text-accent mb-1">CAMPAIGN INDICATORS</div>
+        <h1 className="text-3xl font-serif text-text">Brother Categories</h1>
+        <p className="text-muted mt-1 text-sm">Manage campaigns and assign brothers to specific activities</p>
       </div>
 
-      {error && <div className="p-4 bg-rose-500/12 text-rose-300 rounded-2xl border border-rose-400/30 mb-4">{error}</div>}
+      {error && <div className="p-4 bg-bad-soft text-bad rounded-2xl border border-bad-line mb-4">{error}</div>}
 
       <div className="flex flex-col lg:flex-row gap-6 flex-1 min-h-0">
 
         {/* LEFT PANEL: Category List */}
         <div className="w-full lg:w-80 flex flex-col gap-4 glass rounded-[22px] p-4 shrink-0">
           <div className="relative">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8EA39A]" />
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted" />
             <Input
               value={categorySearch}
               onChange={(e) => setCategorySearch(e.target.value)}
@@ -225,7 +225,7 @@ export default function Categories() {
 
           <div className="flex-1 overflow-y-auto space-y-1.5 pr-1 max-h-80 lg:max-h-none">
             {loading ? (
-              <div className="text-center py-10 text-[#8EA39A] text-sm">Loading...</div>
+              <div className="text-center py-10 text-muted text-sm">Loading...</div>
             ) : (
               filteredCategories.map(cat => {
                 const isActive = activeCategoryName === cat.name;
@@ -237,21 +237,21 @@ export default function Categories() {
                     onClick={() => setActiveCategoryName(cat.name)}
                     className={`relative group flex items-center justify-between p-3 rounded-xl cursor-pointer transition-all ${
                       isActive
-                        ? 'bg-gradient-to-r from-[#34D399]/18 to-[#34D399]/4 border border-[#34D399]/35'
-                        : 'bg-transparent border border-transparent hover:bg-white/[0.05]'
+                        ? 'bg-gradient-to-r from-accent/18 to-accent/4 border border-accent/35'
+                        : 'bg-transparent border border-transparent hover:bg-surface-1'
                     } ${!cat.isActive ? 'opacity-50' : ''}`}
                   >
                     {isActive && (
                       <span
-                        className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-[#34D399] shadow-[0_0_10px_#34D399]"
+                        className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-accent shadow-[0_0_10px_var(--accent)]"
                         aria-hidden="true"
                       />
                     )}
                     <div className="flex items-center gap-3 truncate pl-1">
                       <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
                         isActive
-                          ? 'bg-[#34D399]/20 border-[#34D399]/35 text-[#B6F5D8]'
-                          : 'bg-white/[0.04] border-white/10 text-[#8EA39A]'
+                          ? 'bg-accent/20 border-accent/35 text-accent-strong'
+                          : 'bg-surface-1 border-line-1 text-muted'
                       }`}>
                         {cat.image ? (
                           <img src={cat.image} alt="" className="w-full h-full rounded-xl object-cover opacity-85" />
@@ -260,10 +260,10 @@ export default function Categories() {
                         )}
                       </div>
                       <div className="truncate">
-                        <h3 className={`text-sm font-medium truncate ${isActive ? 'text-[#B6F5D8]' : 'text-[#EDF4F0]'}`}>
+                        <h3 className={`text-sm font-medium truncate ${isActive ? 'text-accent-strong' : 'text-text'}`}>
                           {cat.banglaName || cat.name}
                         </h3>
-                        <p className="text-xs text-[#8EA39A] truncate tabular-nums">{memberCount} Members</p>
+                        <p className="text-xs text-muted truncate tabular-nums">{memberCount} Members</p>
                       </div>
                     </div>
                   </div>
@@ -277,7 +277,7 @@ export default function Categories() {
             onClick={() => setEditCategory({ name: '', banglaName: '', description: '', image: '', isActive: true, displayOrder: 0 })}
             className="w-full flex items-center gap-2 mt-auto"
           >
-            <Plus className="w-4 h-4 text-[#34D399]" />
+            <Plus className="w-4 h-4 text-accent" />
             Add Category
           </Button>
         </div>
@@ -287,7 +287,7 @@ export default function Categories() {
           {activeCategoryObj ? (
             <>
               {/* Category Header */}
-              <div className="p-6 border-b border-white/10 relative overflow-hidden">
+              <div className="p-6 border-b border-line-1 relative overflow-hidden">
                 {activeCategoryObj.image && (
                   <div
                     className="absolute inset-0 opacity-10 bg-cover bg-center"
@@ -298,16 +298,16 @@ export default function Categories() {
                 <div className="relative z-10 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                   <div>
                     <div className="flex items-center gap-3 mb-1">
-                      <h2 className="text-2xl font-serif text-[#EDF4F0]">{activeCategoryObj.banglaName || activeCategoryObj.name}</h2>
+                      <h2 className="text-2xl font-serif text-text">{activeCategoryObj.banglaName || activeCategoryObj.name}</h2>
                       {!activeCategoryObj.isActive && (
                         <Badge variant="outline">Inactive</Badge>
                       )}
                     </div>
                     {activeCategoryObj.banglaName && (
-                      <p className="text-sm text-[#34D399] mb-2">{activeCategoryObj.name}</p>
+                      <p className="text-sm text-accent mb-2">{activeCategoryObj.name}</p>
                     )}
                     {activeCategoryObj.description && (
-                      <p className="text-sm text-[#8EA39A] max-w-2xl leading-relaxed">{activeCategoryObj.description}</p>
+                      <p className="text-sm text-muted max-w-2xl leading-relaxed">{activeCategoryObj.description}</p>
                     )}
                   </div>
 
@@ -334,12 +334,12 @@ export default function Categories() {
               {/* Members List Area */}
               <div className="p-6 flex-1 flex flex-col min-h-0">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-                  <h3 className="text-lg font-medium text-[#EDF4F0] flex items-center gap-2">
+                  <h3 className="text-lg font-medium text-text flex items-center gap-2">
                     Assigned Brothers
                     <Badge variant="success" className="tabular-nums">{activeCategoryMembers.length}</Badge>
                   </h3>
                   <div className="relative w-full sm:w-64">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8EA39A]" />
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted" />
                     <Input
                       value={memberSearch}
                       onChange={(e) => setMemberSearch(e.target.value)}
@@ -352,27 +352,27 @@ export default function Categories() {
                 <div className="flex-1 overflow-y-auto pr-1">
                   <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
                     {activeCategoryMembers.map(contact => (
-                      <div key={contact.id} className="glass-2 rounded-2xl p-4 flex items-center justify-between group hover:border-[#34D399]/35 transition-all">
+                      <div key={contact.id} className="glass-2 rounded-2xl p-4 flex items-center justify-between group hover:border-accent/35 transition-all">
                         <div className="flex items-center gap-3 overflow-hidden">
-                          <div className="w-10 h-10 rounded-full bg-[#34D399]/15 flex items-center justify-center shrink-0 border border-[#34D399]/30">
-                            <span className="text-[#B6F5D8] font-medium text-sm">
+                          <div className="w-10 h-10 rounded-full bg-accent/15 flex items-center justify-center shrink-0 border border-accent/30">
+                            <span className="text-accent-strong font-medium text-sm">
                               {contact.name.charAt(0)}
                             </span>
                           </div>
                           <div className="truncate">
-                            <h4 className="font-medium text-[#EDF4F0] truncate">{contact.name}</h4>
-                            <div className="flex items-center gap-3 text-xs text-[#8EA39A] mt-1">
-                              <span className="flex items-center gap-1 truncate"><MapPin className="w-3 h-3 text-[#34D399]" /> {contact.area || 'Unknown'}</span>
+                            <h4 className="font-medium text-text truncate">{contact.name}</h4>
+                            <div className="flex items-center gap-3 text-xs text-muted mt-1">
+                              <span className="flex items-center gap-1 truncate"><MapPin className="w-3 h-3 text-accent" /> {contact.area || 'Unknown'}</span>
                               <span className="flex items-center gap-1 font-mono tabular-nums"><Phone className="w-3 h-3" /> {contact.phone}</span>
                             </div>
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0 sm:opacity-80 group-hover:opacity-100 transition-opacity">
                           <CareRadarBell contactId={contact.id} compact />
-                          <a href={`tel:${contact.phone}`} className="w-8 h-8 rounded-xl flex items-center justify-center bg-white/[0.06] border border-white/10 text-[#8EA39A] hover:text-[#B6F5D8] hover:border-[#34D399]/35 transition-colors">
+                          <a href={`tel:${contact.phone}`} className="w-8 h-8 rounded-xl flex items-center justify-center bg-surface-2 border border-line-1 text-muted hover:text-accent-strong hover:border-accent/35 transition-colors">
                             <Phone className="w-4 h-4" />
                           </a>
-                          <a href={`https://wa.me/+88${contact.phone}`} target="_blank" rel="noopener noreferrer" className="w-8 h-8 rounded-xl flex items-center justify-center bg-white/[0.06] border border-white/10 text-[#8EA39A] hover:text-[#34D399] hover:border-[#34D399]/35 transition-colors">
+                          <a href={`https://wa.me/+88${contact.phone}`} target="_blank" rel="noopener noreferrer" className="w-8 h-8 rounded-xl flex items-center justify-center bg-surface-2 border border-line-1 text-muted hover:text-accent hover:border-accent/35 transition-colors">
                             <MessageCircle className="w-4 h-4" />
                           </a>
                         </div>
@@ -380,10 +380,10 @@ export default function Categories() {
                     ))}
 
                     {activeCategoryMembers.length === 0 && (
-                      <div className="col-span-full py-12 text-center border border-dashed border-white/15 rounded-2xl">
-                        <Users className="w-8 h-8 text-[#5D726A] mx-auto mb-3" />
-                        <p className="text-[#EDF4F0]/80 font-medium">No members found</p>
-                        <p className="text-[#8EA39A] text-sm mt-1">Click "Manage Members" to assign brothers to this category.</p>
+                      <div className="col-span-full py-12 text-center border border-dashed border-line-2 rounded-2xl">
+                        <Users className="w-8 h-8 text-faint mx-auto mb-3" />
+                        <p className="text-text/80 font-medium">No members found</p>
+                        <p className="text-muted text-sm mt-1">Click "Manage Members" to assign brothers to this category.</p>
                       </div>
                     )}
                   </div>
@@ -391,7 +391,7 @@ export default function Categories() {
               </div>
             </>
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center text-[#8EA39A] p-8">
+            <div className="flex-1 flex flex-col items-center justify-center text-muted p-8">
               <ImageIcon className="w-12 h-12 mb-4 opacity-30" />
               <p>Select a category to view details</p>
             </div>
@@ -409,7 +409,7 @@ export default function Categories() {
           </DialogHeader>
           <form onSubmit={handleSaveCategory} className="space-y-4 mt-4">
             <div className="space-y-2">
-              <label className="text-sm font-medium text-[#8EA39A]">English Name (System ID)</label>
+              <label className="text-sm font-medium text-muted">English Name (System ID)</label>
               <Input
                 value={editCategory?.name || ''}
                 onChange={e => setEditCategory({...editCategory, name: e.target.value})}
@@ -418,7 +418,7 @@ export default function Categories() {
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium text-[#8EA39A]">Bangla Name (Display Name)</label>
+              <label className="text-sm font-medium text-muted">Bangla Name (Display Name)</label>
               <Input
                 value={editCategory?.banglaName || ''}
                 onChange={e => setEditCategory({...editCategory, banglaName: e.target.value})}
@@ -426,7 +426,7 @@ export default function Categories() {
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium text-[#8EA39A]">Description</label>
+              <label className="text-sm font-medium text-muted">Description</label>
               <Input
                 value={editCategory?.description || ''}
                 onChange={e => setEditCategory({...editCategory, description: e.target.value})}
@@ -434,7 +434,7 @@ export default function Categories() {
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium text-[#8EA39A]">Image URL</label>
+              <label className="text-sm font-medium text-muted">Image URL</label>
               <Input
                 value={editCategory?.image || ''}
                 onChange={e => setEditCategory({...editCategory, image: e.target.value})}
@@ -448,12 +448,12 @@ export default function Categories() {
                 id="isActive"
                 checked={editCategory?.isActive ?? true}
                 onChange={e => setEditCategory({...editCategory, isActive: e.target.checked})}
-                className="rounded accent-[#34D399] w-4 h-4 cursor-pointer"
+                className="rounded accent-accent w-4 h-4 cursor-pointer"
               />
-              <label htmlFor="isActive" className="text-sm cursor-pointer text-[#EDF4F0]">Active Status</label>
+              <label htmlFor="isActive" className="text-sm cursor-pointer text-text">Active Status</label>
             </div>
 
-            <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
+            <div className="flex justify-end gap-3 pt-4 border-t border-line-1">
               <Button type="button" onClick={() => setEditCategory(null)} variant="outline">
                 Cancel
               </Button>
@@ -477,21 +477,21 @@ export default function Categories() {
         }
       }}>
         <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col p-0 overflow-hidden">
-          <div className="p-6 border-b border-white/10 shrink-0">
+          <div className="p-6 border-b border-line-1 shrink-0">
             <div className="flex items-center justify-between">
               <div>
                 <DialogTitle className="text-xl">Manage Members</DialogTitle>
                 <DialogDescription className="mt-1">
-                  Assign brothers to <strong className="text-[#B6F5D8]">{manageCategory}</strong>
+                  Assign brothers to <strong className="text-accent-strong">{manageCategory}</strong>
                 </DialogDescription>
               </div>
-              <DialogClose className="text-[#8EA39A] hover:text-[#EDF4F0] transition-colors p-2 -mr-2 rounded-xl hover:bg-white/10">
+              <DialogClose className="text-muted hover:text-text transition-colors p-2 -mr-2 rounded-xl hover:bg-surface-2">
                 <X className="w-5 h-5" />
               </DialogClose>
             </div>
 
             <div className="mt-4 relative">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8EA39A]" />
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted" />
               <Input
                 value={manageSearch}
                 onChange={e => setManageSearch(e.target.value)}
@@ -501,7 +501,7 @@ export default function Categories() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 space-y-2 bg-black/20">
+          <div className="flex-1 overflow-y-auto p-4 space-y-2 bg-surface-2">
             {filteredMembersForManage.map(contact => {
               const originalHasTag = (contact.categoryTags || []).includes(manageCategory || '');
               const isAddedDraft = draftAddedIds.has(contact.id);
@@ -515,17 +515,17 @@ export default function Categories() {
                   onClick={() => toggleMemberSelection(contact.id, originalHasTag)}
                   className={`flex items-center justify-between p-3.5 rounded-2xl border cursor-pointer transition-all ${
                     isSelected
-                      ? 'bg-[#34D399]/12 border-[#34D399]/40'
-                      : 'glass-2 hover:border-white/25'
+                      ? 'bg-accent/12 border-accent/40'
+                      : 'glass-2 hover:border-line-2'
                   }`}
                 >
                   <div className="flex items-center gap-4">
-                    <div className={`shrink-0 transition-colors ${isSelected ? 'text-[#34D399]' : 'text-[#5D726A]'}`}>
+                    <div className={`shrink-0 transition-colors ${isSelected ? 'text-accent' : 'text-faint'}`}>
                       {isSelected ? <CheckSquare className="w-5 h-5" /> : <Square className="w-5 h-5" />}
                     </div>
                     <div>
-                      <h4 className={`font-medium ${isSelected ? 'text-[#B6F5D8]' : 'text-[#EDF4F0]'}`}>{contact.name}</h4>
-                      <p className="text-xs text-[#8EA39A]">{contact.phone} • {contact.area || 'Unknown Area'}</p>
+                      <h4 className={`font-medium ${isSelected ? 'text-accent-strong' : 'text-text'}`}>{contact.name}</h4>
+                      <p className="text-xs text-muted">{contact.phone} • {contact.area || 'Unknown Area'}</p>
                     </div>
                   </div>
                   {isSelected && (
@@ -538,17 +538,17 @@ export default function Categories() {
             })}
 
             {filteredMembersForManage.length === 0 && (
-              <div className="text-center py-10 text-[#8EA39A]">
+              <div className="text-center py-10 text-muted">
                 No members found matching your search.
               </div>
             )}
           </div>
 
-          <div className="p-4 border-t border-white/10 bg-black/25 shrink-0 flex items-center justify-between">
-            <div className="text-sm text-[#8EA39A]">
-              Selected Members: <strong className="text-[#EDF4F0] text-base tabular-nums">{manageCurrentCount}</strong>
+          <div className="p-4 border-t border-line-1 bg-surface-2 shrink-0 flex items-center justify-between">
+            <div className="text-sm text-muted">
+              Selected Members: <strong className="text-text text-base tabular-nums">{manageCurrentCount}</strong>
               {(draftAddedIds.size > 0 || draftRemovedIds.size > 0) && (
-                <span className="ml-2 text-[#34D399] text-xs">
+                <span className="ml-2 text-accent text-xs">
                   (Unsaved changes)
                 </span>
               )}

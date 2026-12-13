@@ -131,6 +131,8 @@ export const memberAccounts = pgTable('member_accounts', {
   privacyActivities: boolean('privacy_activities').default(true).notNull(),
   privacyPhone: boolean('privacy_phone').default(false).notNull(),
   privacyArea: boolean('privacy_area').default(true).notNull(),
+  themePreference: text('theme_preference'), // 'forest' | 'ivory' | 'orchid' | 'auto' | null
+  textScale: text('text_scale'), // 'sm' | 'md' | 'lg' | null
 
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -316,3 +318,17 @@ export const memberReminders = pgTable('member_reminders', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+export const voiceCommandLogs = pgTable('voice_command_logs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id').references(() => memberAccounts.id, { onDelete: 'cascade' }).notNull(),
+  userRole: text('user_role').notNull(),
+  transcript: text('transcript').notNull(),
+  intent: text('intent').notNull(),
+  entities: jsonb('entities').$type<Record<string, any>>().default({}).notNull(),
+  confidence: integer('confidence').default(0).notNull(), // 0-100 scaled for precision
+  status: text('status').default('pending_confirm').notNull(), // 'executed' | 'pending_confirm' | 'cancelled' | 'undone' | 'refused' | 'error' | 'ambiguous'
+  error: text('error'),
+  latencyMs: integer('latency_ms').default(0).notNull(),
+  undoPayload: jsonb('undo_payload').$type<Record<string, any> | null>(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bell } from 'lucide-react';
+import { Bell, AlertCircle, Clock, CheckCircle2 } from 'lucide-react';
 import { useCareRadar } from '../contexts/CareRadarContext';
 import { cn } from '../lib/utils';
 
@@ -24,10 +24,17 @@ export default function CareRadarBell({ contactId, compact = false, className }:
 
   const badgeStyle =
     urgency === 'urgent'
-      ? 'bg-rose-500/18 text-rose-300 border-rose-400/45 hover:bg-rose-500/28'
+      ? 'bg-bad-soft text-bad-text border-bad-line hover:bg-bad-soft'
       : urgency === 'soon'
-      ? 'bg-[#F4A85E]/18 text-[#F4A85E] border-[#F4A85E]/45 hover:bg-[#F4A85E]/28'
-      : 'bg-[#34D399]/14 text-[#34D399] border-[#34D399]/35 hover:bg-[#34D399]/24';
+      ? 'bg-soon/18 text-soon border-soon/45 hover:bg-soon/28'
+      : 'bg-good-soft text-good-text border-good-line hover:bg-good-soft';
+
+  const shortWord =
+    urgency === 'urgent'
+      ? 'জরুরি'
+      : urgency === 'soon'
+      ? 'শীঘ্রই'
+      : 'ঠিক আছে';
 
   const label =
     urgency === 'urgent'
@@ -35,6 +42,9 @@ export default function CareRadarBell({ contactId, compact = false, className }:
       : urgency === 'soon'
       ? 'শীঘ্রই খোঁজ নিন'
       : 'স্বাভাবিক অবস্থা';
+
+  const StatusIcon =
+    urgency === 'urgent' ? AlertCircle : urgency === 'soon' ? Clock : CheckCircle2;
 
   return (
     <button
@@ -47,13 +57,14 @@ export default function CareRadarBell({ contactId, compact = false, className }:
       title={`Care Radar: ${label}${count > 0 ? ` (${count}টি ধাপ)` : ''}`}
       className={cn(
         'inline-flex items-center gap-1 rounded-full border transition-all cursor-pointer shrink-0',
-        compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-1 text-[11px]',
+        compact ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-1 text-[11px]',
         badgeStyle,
         className
       )}
     >
-      <Bell className={cn(compact ? 'w-3 h-3' : 'w-3.5 h-3.5')} />
-      {count > 0 && <span className="font-mono font-semibold tabular-nums">{count}</span>}
+      <StatusIcon className={cn(compact ? 'w-3 h-3' : 'w-3.5 h-3.5')} aria-hidden="true" />
+      <span className="font-medium">{shortWord}</span>
+      {count > 0 && <span className="font-mono font-semibold tabular-nums">({count})</span>}
     </button>
   );
 }

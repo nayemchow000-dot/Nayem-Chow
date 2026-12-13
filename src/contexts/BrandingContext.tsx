@@ -36,7 +36,7 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setBranding(data);
         
         // Update favicon dynamically
-        const faviconHref = data.favicon || '/assets/aistudio/e2e2df32-f624-464c-bbf2-dd5e68b4722a_268f824d.jpg';
+        const faviconHref = data.favicon || '/brand-logo.jpg';
         let link = document.querySelector("link[rel~='icon']") as HTMLLinkElement;
         if (!link) {
           link = document.createElement('link');

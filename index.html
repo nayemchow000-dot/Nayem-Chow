@@ -1,10 +1,37 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="forest" data-text-scale="md">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#050807" />
-    <link rel="icon" type="image/jpeg" href="/assets/aistudio/e2e2df32-f624-464c-bbf2-dd5e68b4722a_268f824d.jpg" />
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('kotbari_theme_pref');
+          if (!pref) {
+            var legacy = localStorage.getItem('kotbari_app_theme');
+            if (legacy === 'light') pref = 'ivory';
+            else if (legacy === 'dark') pref = 'forest';
+          }
+          if (pref !== 'forest' && pref !== 'ivory' && pref !== 'orchid' && pref !== 'auto') {
+            pref = 'forest';
+          }
+          var resolved = pref === 'auto'
+            ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'ivory' : 'forest')
+            : pref;
+          document.documentElement.dataset.theme = resolved;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) {
+            meta.setAttribute('content', resolved === 'ivory' ? '#F7F5F0' : resolved === 'orchid' ? '#F5F1FA' : '#050807');
+          }
+          var scale = localStorage.getItem('kotbari_text_scale');
+          if (scale === 'sm' || scale === 'md' || scale === 'lg') {
+            document.documentElement.dataset.textScale = scale;
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="icon" type="image/jpeg" href="/brand-logo.jpg" />
     <title>Kotbari Dawah Movement - Dawah Chart</title>
     <meta name="description" content="A Dawah growth tracking system for Kotbari Dawah Movement." />
     <meta property="og:title" content="Kotbari Dawah Movement - Dawah Chart" />
@@ -18,9 +45,8 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-[#050807] text-[#EDF4F0] font-sans antialiased selection:bg-emerald-400/25 selection:text-[#B6F5D8]">
+  <body class="bg-bg text-text font-sans antialiased selection:bg-accent/25 selection:text-accent-strong">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

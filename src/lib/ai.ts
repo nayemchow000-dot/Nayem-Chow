@@ -1,51 +1,20 @@
-import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
+import { GoogleGenAI, Type } from "@google/genai";
 import { z } from "zod";
 import { STAGES, UserRole } from "../types";
-
-let _aiClient: GoogleGenAI | null = null;
-let _aiBetaClient: GoogleGenAI | null = null;
-
-function resolveGeminiApiKey(): string {
-  return (
-    process.env.GEMINI_API_KEY ||
-    process.env.GOOGLE_API_KEY ||
-    process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
-    process.env.API_KEY ||
-    ""
-  ).trim();
-}
-
-function getAiClient(apiVersion?: "v1beta"): GoogleGenAI {
-  const apiKey = resolveGeminiApiKey();
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY environment variable is not configured on the server.");
-  }
-  if (apiVersion === "v1beta") {
-    if (!_aiBetaClient) {
-      _aiBetaClient = new GoogleGenAI({
-        apiKey,
-        apiVersion: "v1beta",
-        httpOptions: {
-          headers: {
-            "User-Agent": "aistudio-build",
-          },
-        },
-      });
-    }
-    return _aiBetaClient;
-  }
-  if (!_aiClient) {
-    _aiClient = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          "User-Agent": "aistudio-build",
-        },
-      },
-    });
-  }
-  return _aiClient;
-}
+import { db } from "../db/db";
+import { contacts, customCategories, trackerItems } from "../db/schema";
+import {
+  resolveGeminiApiKey,
+  getAiClient,
+  discoverModels,
+  getModelChain,
+  getPrimaryModel,
+  buildThinkingConfig,
+  markModelUnavailable,
+  isModelNotFoundError,
+  getModelDiagnostics,
+  type ModelRole,
+} from "./models";
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -116,98 +85,218 @@ export interface GapAndGuidanceOutput {
   };
 }
 
-function normalizeAudioMimeType(mimeType: string): string {
+export function normalizeAudioMimeType(mimeType: string): string {
   const base = (mimeType || "audio/webm").split(";")[0].trim().toLowerCase();
   if (!base) return "audio/webm";
   if (base === "video/webm") return "audio/webm";
   if (base === "audio/x-m4a" || base === "audio/m4a" || base === "audio/mp4a-latm") return "audio/mp4";
-  if (base === "audio/x-wav" || base === "audio/wave") return "audio/wav";
+  if (base === "audio/x-wav" || base === "audio/wave" || base === "audio/vnd.wave") return "audio/wav";
   if (base === "audio/x-aac") return "audio/aac";
-  if (base === "audio/mpeg3" || base === "audio/x-mpeg-3") return "audio/mp3";
+  if (base === "audio/mpeg" || base === "audio/mpeg3" || base === "audio/x-mpeg-3") return "audio/mp3";
+  if (base === "application/ogg" || base === "audio/opus") return "audio/ogg";
   return base;
 }
 
+const ISLAMIC_DAWAH_BASE_VOCAB: string[] = [
+  "সালাহ", "সালাত", "নামাজ", "জামাত", "জামাআত", "ফজর", "যোহর", "আসর", "মাগরিব", "ইশা", "এশা",
+  "তাহাজ্জুদ", "নফল", "নফল রোজা", "সুন্নত", "বিতর", "জুমুআ", "জুমা", "খুতবা",
+  "ইলমি মুহাজারা", "মুহাজারা", "পাঠচক্র", "বয়ান", "তাফসির", "তাফসীর", "দীনিয়াত", "দরস", "তালিম",
+  "তিলাওয়াত", "কুরআন", "হাদিস", "হাদীস", "যিকর", "জিকির", "দুআ", "দোয়া", "তাসবিহ", "ইস্তিগফার",
+  "দাওয়াহ", "দাওয়াত", "মজলিস", "হালকা", "মাশওয়ারা", "ইতিকাফ", "সীরাত", "মসজিদ", "খিদমত",
+  "আসসালামু আলাইকুম", "ওয়ালাইকুমুস সালাম", "আলহামদুলিল্লাহ", "ইনশাআল্লাহ", "জাযাকাল্লাহু খাইরান",
+  "সুবহানাল্লাহ", "মাশাআল্লাহ", "আস্তাগফিরুল্লাহ", "কোটবাড়ি", "দায়িত্বশীল", "অ্যাডমিন",
+  "ফলো-আপ", "কেয়ার রাডার", "আমল", "হয়ে গেছে", "বাদ দাও", "মনে করাও", "জমা দাও",
+];
+
+const VOCAB_TTL_MS = 10 * 60 * 1000;
+let _vocabCache: { terms: string[]; fetchedAt: number } | null = null;
+
+export async function getTranscriptionVocabulary(forceRefresh = false): Promise<string[]> {
+  const now = Date.now();
+  if (!forceRefresh && _vocabCache && now - _vocabCache.fetchedAt < VOCAB_TTL_MS) {
+    return _vocabCache.terms;
+  }
+
+  const unique = new Set<string>(ISLAMIC_DAWAH_BASE_VOCAB);
+  for (const s of STAGES) {
+    const clean = s.trim();
+    if (clean) unique.add(clean);
+  }
+
+  try {
+    const [contactRows, catRows, itemRows] = await Promise.all([
+      db.select({ name: contacts.name, area: contacts.area }).from(contacts).limit(500),
+      db.select({ name: customCategories.name, banglaName: customCategories.banglaName }).from(customCategories).limit(200),
+      db.select({ banglaLabel: trackerItems.banglaLabel }).from(trackerItems).limit(100),
+    ]);
+
+    for (const c of contactRows) {
+      if (c.name && c.name.trim()) unique.add(c.name.trim());
+      if (c.area && c.area.trim()) unique.add(c.area.trim());
+    }
+    for (const cat of catRows) {
+      if (cat.banglaName && cat.banglaName.trim()) unique.add(cat.banglaName.trim());
+      if (cat.name && cat.name.trim()) unique.add(cat.name.trim());
+    }
+    for (const it of itemRows) {
+      if (it.banglaLabel && it.banglaLabel.trim()) unique.add(it.banglaLabel.trim());
+    }
+  } catch (err: any) {
+    console.warn("[AI Vocabulary Cache Warning]", err?.message || err);
+  }
+
+  const terms = Array.from(unique).slice(0, 1000);
+  _vocabCache = { terms, fetchedAt: now };
+  return terms;
+}
+
+export interface AudioChunkInput {
+  base64: string;
+  mimeType: string;
+}
+
+export interface TranscriptionResult {
+  transcription: string;
+  modelUsed: string;
+  latencyMs: number;
+  chunksProcessed: number;
+}
+
 /**
- * Transcribe Bengali voice note audio reliably with timeout + model fallback.
- * Tries gemini-3.5-transcribe (default & v1beta), then falls back to gemini-4-hydrogen and gemini-3.1-flash-lite.
+ * Transcribe one or more <=60s Bengali voice chunks using dynamically discovered Gemini models
+ * within a strict <=20s total timeout budget.
  */
-export async function transcribeBengaliAudio(base64Audio: string, mimeType: string): Promise<string> {
-  const cleanBase64 = base64Audio.replace(/^data:[^;]+;base64,/, "").trim();
-  if (!cleanBase64 || cleanBase64.length < 120) {
-    throw new Error("রেকর্ড করা অডিওটি খুব ছোট বা খালি। অনুগ্রহ করে আবার বলুন।");
+export async function transcribeAudioChunks(
+  chunks: AudioChunkInput[],
+  options?: { language?: string; extraVocabulary?: string[]; totalBudgetMs?: number; allowEmptySpeech?: boolean }
+): Promise<TranscriptionResult> {
+  const startedAt = Date.now();
+  const validChunks = chunks
+    .map((c) => ({
+      cleanBase64: (c.base64 || "").replace(/^data:[^;]+;base64,/, "").trim(),
+      mimeType: normalizeAudioMimeType(c.mimeType),
+    }))
+    .filter((c) => c.cleanBase64.length >= 120);
+
+  if (validChunks.length === 0) {
+    throw new Error("রেকর্ড করা অডিওটি খুব ছোট বা খালি। অনুগ্রহ করে অন্তত ১-২ সেকেন্ড বলুন।");
   }
 
   if (!resolveGeminiApiKey()) {
     throw new Error(
-      "ভয়েস থেকে টেক্সট রূপান্তরের জন্য সার্ভারে GEMINI_API_KEY কনফিগার করা নেই। Settings > Secrets-এ API Key সেট করুন অথবা নিচে সরাসরি বাংলা লিখুন।"
+      "ভয়েস থেকে টেক্সট রূপান্তরের জন্য সার্ভারে GEMINI_API_KEY কনফিগার করা নেই।"
     );
   }
 
-  const normalizedMime = normalizeAudioMimeType(mimeType);
-  const audioPart = {
-    inlineData: {
-      mimeType: normalizedMime,
-      data: cleanBase64,
-    },
-  };
-  const promptText =
-    "Transcribe the exact spoken words from this audio in Bengali (বাংলা) script. If there is no clear speech or only background noise/silence, return an empty string. Return only the exact spoken transcription without commentary or extra text.";
+  await discoverModels().catch(() => {});
 
-  const tryTranscribe = async (
-    client: GoogleGenAI,
-    model: string,
-    thinkingLevel?: ThinkingLevel,
-    timeoutMs = 12000
-  ) => {
-    const response = await withTimeout(
-      client.models.generateContent({
-        model,
-        contents: { parts: [audioPart, { text: promptText }] },
-        ...(thinkingLevel ? { config: { thinkingConfig: { thinkingLevel } } } : {}),
-      }),
-      timeoutMs,
-      "ভয়েস ট্রান্সক্রিপশন"
-    );
-    return (response.text ?? "").trim();
-  };
+  const vocabTerms = await getTranscriptionVocabulary();
+  const combinedVocab = Array.from(
+    new Set([...(options?.extraVocabulary || []), ...vocabTerms])
+  ).slice(0, 1000);
 
-  const attempts: Array<{ label: string; run: () => Promise<string> }> = [
-    {
-      label: "gemini-3.5-transcribe(default)",
-      run: () => tryTranscribe(getAiClient(), "gemini-3.5-transcribe", undefined, 12000),
-    },
-    {
-      label: "gemini-4-hydrogen(default)",
-      run: () => tryTranscribe(getAiClient(), "gemini-4-hydrogen", ThinkingLevel.LOW, 14000),
-    },
-    {
-      label: "gemini-3.1-flash-lite(default)",
-      run: () => tryTranscribe(getAiClient(), "gemini-3.1-flash-lite", ThinkingLevel.MINIMAL, 12000),
-    },
-    {
-      label: "gemini-3.5-transcribe(v1beta)",
-      run: () => tryTranscribe(getAiClient("v1beta"), "gemini-3.5-transcribe", undefined, 10000),
-    },
-  ];
+  const lang = options?.language || "bn-BD";
+  const promptText = [
+    `Transcribe the exact spoken words from this audio in Bengali (বাংলা) script (locale: ${lang}).`,
+    "Preserve English/Arabic/Islamic words or Bangladeshi personal names accurately as spoken in natural Bengali.",
+    `Relevant domain names & Islamic/Dawah terms for spelling accuracy (do NOT output terms that were not spoken): ${combinedVocab.slice(0, 220).join(", ")}.`,
+    "If there is no clear speech or only silence/noise, return an empty string.",
+    "Return ONLY the exact spoken transcription without quotes, labels, or commentary.",
+  ].join("\n");
 
-  let text = "";
-  let lastErr: any = null;
+  const TOTAL_BUDGET_MS = Math.min(20000, Math.max(6000, options?.totalBudgetMs ?? 19000));
+  const chain = getModelChain("transcribe");
+  const modelChain = chain.length > 0 ? chain : ["gemini-3.5-transcribe", "gemini-4-hydrogen"];
 
-  for (const attempt of attempts) {
-    try {
-      const candidate = await attempt.run();
-      if (candidate) {
-        text = candidate;
-        break;
+  let usedModel = modelChain[0];
+
+  const transcribeSingleChunk = async (chunk: { cleanBase64: string; mimeType: string }): Promise<string> => {
+    const audioPart = {
+      inlineData: {
+        mimeType: chunk.mimeType,
+        data: chunk.cleanBase64,
+      },
+    };
+
+    let lastErr: any = null;
+    for (let idx = 0; idx < modelChain.length; idx++) {
+      const model = modelChain[idx];
+      const elapsed = Date.now() - startedAt;
+      const remaining = TOTAL_BUDGET_MS - elapsed;
+      if (remaining < 1500) break;
+
+      const modelsLeft = modelChain.length - idx;
+      const attemptTimeout = Math.min(remaining - 200, Math.max(4500, Math.floor(remaining / Math.max(1, Math.min(modelsLeft, 2))) + 1500));
+
+      try {
+        const client = getAiClient();
+        const thinkingCfg = buildThinkingConfig(model, "low");
+        const response = await withTimeout(
+          client.models.generateContent({
+            model,
+            contents: { parts: [audioPart, { text: promptText }] },
+            ...(thinkingCfg ? { config: thinkingCfg } : {}),
+          }),
+          attemptTimeout,
+          "ভয়েস ট্রান্সক্রিপশন"
+        );
+        usedModel = model;
+        const rawText = (response.text ?? "").trim();
+        const text = /^(?:<noise>|\[noise\]|<silence>|\[silence\]|\[inaudible\])$/i.test(rawText)
+          ? ""
+          : rawText;
+        if (text || options?.allowEmptySpeech) {
+          return text || rawText;
+        }
+        // If primary model returned empty string, allow one fast retry on next model if plenty of budget remains
+        if (idx === 0 && modelChain.length > 1 && TOTAL_BUDGET_MS - (Date.now() - startedAt) > 5000) {
+          continue;
+        }
+        return "";
+      } catch (err: any) {
+        lastErr = err;
+        if (isModelNotFoundError(err)) {
+          markModelUnavailable(model, "404/NOT_FOUND on transcribe");
+        } else {
+          console.warn(`[AI Transcribe Failed: ${model}]`, err?.message || err);
+        }
+        if (/API_KEY_INVALID|PERMISSION_DENIED|403|API key not valid/i.test(String(err?.message || ""))) {
+          throw err;
+        }
       }
-    } catch (err: any) {
-      lastErr = err;
-      console.warn(`[AI Transcribe Attempt Failed: ${attempt.label}]`, err?.message || err);
     }
+
+    if (lastErr) throw lastErr;
+    return "";
+  };
+
+  let chunkTranscripts: string[] = [];
+  let lastChunkErr: any = null;
+  try {
+    if (validChunks.length === 1) {
+      chunkTranscripts = [await transcribeSingleChunk(validChunks[0])];
+    } else {
+      // Transcribe chunks in pairs to respect concurrency & <=20s total budget
+      for (let i = 0; i < validChunks.length; i += 2) {
+        if (Date.now() - startedAt > TOTAL_BUDGET_MS - 1500) break;
+        const slice = validChunks.slice(i, i + 2);
+        const results = await Promise.all(slice.map((ch) => transcribeSingleChunk(ch)));
+        chunkTranscripts.push(...results);
+      }
+    }
+  } catch (err: any) {
+    lastChunkErr = err;
   }
 
-  if (!text) {
-    const errMsg = String(lastErr?.message || "");
+  const transcription = chunkTranscripts
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!transcription && !options?.allowEmptySpeech) {
+    const errMsg = String(lastChunkErr?.message || "");
     if (/API_KEY_INVALID|PERMISSION_DENIED|403|API key not valid/i.test(errMsg)) {
       throw new Error(
         "Gemini API Key অনুমোদিত নয় বা সঠিক নয়। অনুগ্রহ করে Settings > Secrets প্যানেল থেকে API Key যাচাই করুন।"
@@ -218,11 +307,181 @@ export async function transcribeBengaliAudio(base64Audio: string, mimeType: stri
         "এই মুহূর্তে AI ট্রান্সক্রিপশন কোটা সীমা পূর্ণ হয়েছে। কিছুক্ষণ পর চেষ্টা করুন অথবা নিচে সরাসরি বাংলা লিখুন।"
       );
     }
+    if (/সময়সীমা|timeout/i.test(errMsg)) {
+      throw new Error(
+        "ভয়েস ট্রান্সক্রিপশনের নির্ধারিত সময়সীমা (২০ সেকেন্ড) শেষ হয়েছে। ছোট করে বলুন অথবা নিচে লিখুন।"
+      );
+    }
     throw new Error(
       "ভয়েস থেকে স্পষ্ট বাংলা লেখা শনাক্ত করা যায়নি। অনুগ্রহ করে মাইক্রোফোনের কাছে পরিষ্কারভাবে বলুন অথবা নিচে সরাসরি বাংলা লিখুন।"
     );
   }
-  return text;
+
+  if (lastChunkErr && !transcription && options?.allowEmptySpeech) {
+    throw lastChunkErr;
+  }
+
+  return {
+    transcription,
+    modelUsed: usedModel,
+    latencyMs: Date.now() - startedAt,
+    chunksProcessed: validChunks.length,
+  };
+}
+
+export async function transcribeBengaliAudio(base64Audio: string, mimeType: string): Promise<string> {
+  const res = await transcribeAudioChunks([{ base64: base64Audio, mimeType }]);
+  return res.transcription;
+}
+
+function buildTwoSecondTestWavBase64(): string {
+  const sampleRate = 16000;
+  const durationSec = 2;
+  const numSamples = sampleRate * durationSec;
+  const dataSize = numSamples * 2;
+  const buf = Buffer.alloc(44 + dataSize);
+
+  buf.write("RIFF", 0);
+  buf.writeUInt32LE(36 + dataSize, 4);
+  buf.write("WAVE", 8);
+  buf.write("fmt ", 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20); // PCM
+  buf.writeUInt16LE(1, 22); // Mono
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write("data", 36);
+  buf.writeUInt32LE(dataSize, 40);
+
+  // Subtle multi-harmonic speech-range waveform (220Hz + 440Hz, soft fade envelope)
+  for (let i = 0; i < numSamples; i++) {
+    const t = i / sampleRate;
+    const env = t > 0.2 && t < 1.6 ? 0.3 : 0.02;
+    const sample = Math.sin(2 * Math.PI * 220 * t) * 0.6 + Math.sin(2 * Math.PI * 440 * t) * 0.3;
+    buf.writeInt16LE(Math.round(sample * env * 16000), 44 + i * 2);
+  }
+  return buf.toString("base64");
+}
+
+export async function runAiHealthCheck(): Promise<{
+  ok: boolean;
+  checkedAt: string;
+  diagnostics: ReturnType<typeof getModelDiagnostics>;
+  models: Array<{
+    model: string;
+    roles: ModelRole[];
+    existsInList: boolean;
+    ok: boolean;
+    latencyMs: number;
+    error: string | null;
+  }>;
+  audioTest: {
+    ok: boolean;
+    modelUsed: string | null;
+    latencyMs: number;
+    transcript: string;
+    error: string | null;
+  };
+  vocabularyCount: number;
+}> {
+  await discoverModels(true).catch(() => {});
+  const diagnostics = getModelDiagnostics();
+  const vocab = await getTranscriptionVocabulary(true);
+
+  const rolesByModel = new Map<string, ModelRole[]>();
+  (["transcribe", "smart", "fast"] as ModelRole[]).forEach((role) => {
+    for (const m of diagnostics.chains[role]) {
+      const existing = rolesByModel.get(m) || [];
+      if (!existing.includes(role)) existing.push(role);
+      rolesByModel.set(m, existing);
+    }
+  });
+
+  const discoveredSet = new Set(diagnostics.discoveredModelIds);
+  const modelEntries = Array.from(rolesByModel.entries()).slice(0, 6);
+
+  const modelResults = await Promise.all(
+    modelEntries.map(async ([model, roles]) => {
+      const t0 = Date.now();
+      try {
+        const client = getAiClient();
+        const cfg = buildThinkingConfig(model, "low");
+        const r = await withTimeout(
+          client.models.generateContent({
+            model,
+            contents: "Reply with the single word OK.",
+            ...(cfg ? { config: cfg } : {}),
+          }),
+          8000,
+          `Health probe (${model})`
+        );
+        const reply = (r.text ?? "").trim();
+        return {
+          model,
+          roles,
+          existsInList: discoveredSet.size === 0 ? true : discoveredSet.has(model),
+          ok: Boolean(reply || r),
+          latencyMs: Date.now() - t0,
+          error: null,
+        };
+      } catch (err: any) {
+        if (isModelNotFoundError(err)) {
+          markModelUnavailable(model, "health check 404");
+        }
+        return {
+          model,
+          roles,
+          existsInList: discoveredSet.size === 0 ? false : discoveredSet.has(model),
+          ok: false,
+          latencyMs: Date.now() - t0,
+          error: String(err?.message || err),
+        };
+      }
+    })
+  );
+
+  // Real 2-second test audio probe through transcription pipeline
+  const audioT0 = Date.now();
+  let audioTest: {
+    ok: boolean;
+    modelUsed: string | null;
+    latencyMs: number;
+    transcript: string;
+    error: string | null;
+  };
+  try {
+    const wavBase64 = buildTwoSecondTestWavBase64();
+    const res = await transcribeAudioChunks(
+      [{ base64: wavBase64, mimeType: "audio/wav" }],
+      { allowEmptySpeech: true, totalBudgetMs: 14000 }
+    );
+    audioTest = {
+      ok: true,
+      modelUsed: res.modelUsed,
+      latencyMs: res.latencyMs,
+      transcript: res.transcription,
+      error: null,
+    };
+  } catch (err: any) {
+    audioTest = {
+      ok: false,
+      modelUsed: null,
+      latencyMs: Date.now() - audioT0,
+      transcript: "",
+      error: String(err?.message || err),
+    };
+  }
+
+  return {
+    ok: diagnostics.apiKeyConfigured && modelResults.some((m) => m.ok) && audioTest.ok,
+    checkedAt: new Date().toISOString(),
+    diagnostics: getModelDiagnostics(),
+    models: modelResults,
+    audioTest,
+    vocabularyCount: vocab.length,
+  };
 }
 
 /**
@@ -299,14 +558,17 @@ Analyze the voice note carefully and return structured JSON matching the schema.
 
   let response: any;
   try {
+    await discoverModels().catch(() => {});
     const ai = getAiClient();
+    const smartModel = getPrimaryModel("smart");
+    const thinkingCfg = buildThinkingConfig(smartModel, "high");
     response = await withTimeout(
       ai.models.generateContent({
-        model: "gemini-4-hydrogen",
+        model: smartModel,
         contents: prompt,
         config: {
           systemInstruction,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
+          ...(thinkingCfg || {}),
           responseMimeType: "application/json",
       responseSchema: {
         type: Type.OBJECT,
@@ -623,14 +885,17 @@ Generate structured Gap Analysis and Personalized Dawah Guidance in Bengali.`;
 
   let response: any;
   try {
+    await discoverModels().catch(() => {});
     const ai = getAiClient();
+    const smartModel = getPrimaryModel("smart");
+    const thinkingCfg = buildThinkingConfig(smartModel, "medium");
     response = await withTimeout(
       ai.models.generateContent({
-        model: "gemini-4-hydrogen",
+        model: smartModel,
         contents: prompt,
         config: {
           systemInstruction,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
+          ...(thinkingCfg || {}),
           responseMimeType: "application/json",
       responseSchema: {
         type: Type.OBJECT,
@@ -707,8 +972,9 @@ export async function chatWithDawahAssistant(params: {
   modelMode?: "standard" | "fast";
   contextSummary?: string;
 }): Promise<string> {
+  await discoverModels().catch(() => {});
   const ai = getAiClient();
-  const model = params.modelMode === "fast" ? "gemini-3.1-flash-lite" : "gemini-4-hydrogen";
+  const model = params.modelMode === "fast" ? getPrimaryModel("fast") : getPrimaryModel("smart");
 
   const systemInstruction =
     params.userRole === "admin" || params.userRole === "responsible"
@@ -748,9 +1014,10 @@ ${params.contextSummary ? `\nপ্রসঙ্গিক সারসংক্�
   try {
     return await runChat(model);
   } catch (err: any) {
-    if (params.modelMode === "fast") {
-      // Fallback transparently to gemini-4-hydrogen if fast model experiences high demand
-      return await runChat("gemini-4-hydrogen");
+    if (isModelNotFoundError(err)) markModelUnavailable(model, "chat 404");
+    const fallbackModel = getPrimaryModel("smart");
+    if (fallbackModel !== model) {
+      return await runChat(fallbackModel);
     }
     throw err;
   }
@@ -773,7 +1040,10 @@ export async function refineCareRadarWording(params: {
 }): Promise<z.infer<typeof careRefinementSchema> | null> {
   if (!resolveGeminiApiKey()) return null;
   try {
+    await discoverModels().catch(() => {});
     const ai = getAiClient();
+    const smartModel = getPrimaryModel("smart");
+    const thinkingCfg = buildThinkingConfig(smartModel, "low");
     const prompt = `সদস্য: ${params.memberName} (ধাপ ${params.currentStage}/16)
 শনাক্তকৃত সিগন্যাল: ${params.signals.join(", ")}
 প্রাথমিক শিরোনাম: ${params.defaultTitle}
@@ -783,11 +1053,11 @@ export async function refineCareRadarWording(params: {
 উপরের তথ্যের ভিত্তিতে সম্মানজনক, উষ্ণ, অ-বিচারমূলক ও বাস্তবসম্মত বাংলায় দায়িত্বশীলের জন্য সংক্ষিপ্ত কেয়ার অ্যাকশন সাজিয়ে দিন। কখনোই ঈমান বা আমল নিয়ে বিচার করবেন না।`;
 
     const response = await ai.models.generateContent({
-      model: "gemini-4-hydrogen",
+      model: smartModel,
       contents: prompt,
       config: {
         systemInstruction: "You refine Dawah follow-up task wording into gentle, respectful, actionable Bengali. Output JSON only.",
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        ...(thinkingCfg || {}),
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
@@ -858,7 +1128,10 @@ export async function analyzeVoiceForMyTrack(params: {
   }
 
   try {
+    await discoverModels().catch(() => {});
     const ai = getAiClient();
+    const smartModel = getPrimaryModel("smart");
+    const thinkingCfg = buildThinkingConfig(smartModel, "low");
     const prompt = `Member's Bengali Voice Note about Today's Amal & Dawah Activities:
 """
 ${text}
@@ -871,12 +1144,12 @@ Match clearly performed items to matchedItemKeys, extract any Dawah interactions
 
     const response = await withTimeout(
       ai.models.generateContent({
-        model: "gemini-4-hydrogen",
+        model: smartModel,
         contents: prompt,
         config: {
           systemInstruction:
             "You help a Dawah member log their own daily Amal and Dawah activities from a Bengali voice note. Only match keys that exist in REAL_TRACKER_ITEMS and are clearly mentioned as completed. Respond in JSON only.",
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          ...(thinkingCfg || {}),
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,

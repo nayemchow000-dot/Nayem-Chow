@@ -34,6 +34,7 @@ import {
 } from 'recharts';
 import { apiFetch } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
+import { useThemePalette } from '../contexts/ThemeContext';
 import {
   TrackerItem,
   MemberDailyReport,
@@ -59,6 +60,7 @@ export type TrackTab = 'today' | 'weekly' | 'monthly' | 'dawah' | 'notes' | 'rem
 
 export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } = {}) {
   const { user, featureFlags } = useAuth();
+  const palette = useThemePalette();
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState<TrackTab>(() => {
     const t = searchParams.get('tab') as TrackTab | null;
@@ -153,6 +155,15 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
   }, [fetchReminders]);
 
   useEffect(() => {
+    const handler = () => {
+      fetchToday(selectedDate);
+      fetchReminders();
+    };
+    window.addEventListener('voice-data-mutated', handler);
+    return () => window.removeEventListener('voice-data-mutated', handler);
+  }, [selectedDate, fetchToday, fetchReminders]);
+
+  useEffect(() => {
     const t = searchParams.get('tab') as TrackTab | null;
     if (t && ['today', 'weekly', 'monthly', 'dawah', 'notes', 'reminders', 'privacy'].includes(t)) {
       setActiveTab(t);
@@ -202,9 +213,9 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
   if (!featureFlags.featureMyDawahTrack) {
     return (
       <div className="glass rounded-[22px] p-8 text-center max-w-lg mx-auto mt-8">
-        <Lock className="w-8 h-8 text-[#8EA39A] mx-auto mb-3" />
-        <h2 className="text-lg font-semibold text-[#EDF4F0]">My Dawah Track সাময়িকভাবে বন্ধ আছে</h2>
-        <p className="text-xs text-[#8EA39A] mt-2">অ্যাডমিন প্যানেল থেকে ফিচারটি সক্রিয় করলে আবার ব্যবহার করতে পারবেন।</p>
+        <Lock className="w-8 h-8 text-muted mx-auto mb-3" />
+        <h2 className="text-lg font-semibold text-text">My Dawah Track সাময়িকভাবে বন্ধ আছে</h2>
+        <p className="text-xs text-muted mt-2">অ্যাডমিন প্যানেল থেকে ফিচারটি সক্রিয় করলে আবার ব্যবহার করতে পারবেন।</p>
       </div>
     );
   }
@@ -449,11 +460,11 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print">
         <div>
-          <div className="eyebrow text-[#34D399] mb-1">MY PERSONAL MUHASABAH</div>
-          <h1 className="text-2xl sm:text-3xl font-serif italic text-[#EDF4F0]">
+          <div className="eyebrow text-accent mb-1">MY PERSONAL MUHASABAH</div>
+          <h1 className="text-2xl sm:text-3xl font-serif italic text-text">
             My Dawah Track · আমার দাওয়াহ ট্র্যাক
           </h1>
-          <p className="text-xs sm:text-sm text-[#8EA39A] mt-1">
+          <p className="text-xs sm:text-sm text-muted mt-1">
             আপনার দৈনিক আমল, দাওয়াহ প্রচেষ্টা ও আত্মপর্যালোচনার সম্পূর্ণ ব্যক্তিগত স্থান (ডিফল্ট প্রাইভেট)
           </p>
         </div>
@@ -468,9 +479,9 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
             AI ভয়েস আপডেট
           </Button>
           <div className="glass-2 px-3.5 py-2 rounded-2xl flex items-center gap-2 text-xs">
-            <Flame className="w-4 h-4 text-[#F4A85E]" />
-            <span className="text-[#8EA39A]">ধারাবাহিকতা:</span>
-            <span className="font-mono font-bold text-[#EDF4F0] tabular-nums">{streak} দিন</span>
+            <Flame className="w-4 h-4 text-soon" />
+            <span className="text-muted">ধারাবাহিকতা:</span>
+            <span className="font-mono font-bold text-text tabular-nums">{streak} দিন</span>
           </div>
         </div>
       </div>
@@ -498,7 +509,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
               className={`px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-all ${
                 active
                   ? 'forest-btn-primary'
-                  : 'text-[#8EA39A] hover:text-[#EDF4F0] hover:bg-white/[0.05]'
+                  : 'text-muted hover:text-text hover:bg-surface-1'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -517,12 +528,12 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
           {dueReminder && (
             <div className="p-4 rounded-2xl glass-hot flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-start gap-2.5 text-xs">
-                <Bell className="w-4 h-4 text-[#F4A85E] shrink-0 mt-0.5" />
+                <Bell className="w-4 h-4 text-soon shrink-0 mt-0.5" />
                 <div>
-                  <div className="font-semibold text-[#E8CD92]">
+                  <div className="font-semibold text-gold">
                     রিমাইন্ডার ({dueReminder.time}): {dueReminder.title || 'দৈনিক রিপোর্ট'}
                   </div>
-                  <p className="text-[#EDF4F0]/80 mt-0.5">
+                  <p className="text-text/80 mt-0.5">
                     আজকের আমল ও দাওয়াহ তালিকা আপডেট করে জমা দিন।
                   </p>
                 </div>
@@ -540,8 +551,8 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
           )}
 
           {todayToast && (
-            <div className="p-3.5 rounded-2xl bg-[#34D399]/18 border border-[#34D399]/40 text-[#B6F5D8] text-xs flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-[#34D399] shrink-0" />
+            <div className="p-3.5 rounded-2xl bg-accent/18 border border-accent/40 text-accent-strong text-xs flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-accent shrink-0" />
               <span>{todayToast}</span>
             </div>
           )}
@@ -557,7 +568,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                     cy="48"
                     r={radius}
                     fill="none"
-                    stroke="rgba(255,255,255,0.08)"
+                    stroke={palette.chartGrid}
                     strokeWidth="8"
                   />
                   <circle
@@ -565,7 +576,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                     cy="48"
                     r={radius}
                     fill="none"
-                    stroke="#34D399"
+                    stroke={palette.accent}
                     strokeWidth="8"
                     strokeLinecap="round"
                     strokeDasharray={circumference}
@@ -574,8 +585,8 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                   />
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-lg font-bold font-mono text-[#EDF4F0] tabular-nums">{pct}%</span>
-                  <span className="text-[10px] text-[#8EA39A] font-mono tabular-nums">
+                  <span className="text-lg font-bold font-mono text-text tabular-nums">{pct}%</span>
+                  <span className="text-[10px] text-muted font-mono tabular-nums">
                     {completedCount}/{totalCount}
                   </span>
                 </div>
@@ -583,33 +594,33 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
 
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="eyebrow text-[#34D399]">
+                  <span className="eyebrow text-accent">
                     {selectedDate === todayStr ? 'TODAY' : 'YESTERDAY'} · {selectedDate}
                   </span>
                   {report?.status === 'submitted' && (
-                    <span className="px-2 py-0.5 rounded-full bg-[#34D399]/15 border border-[#34D399]/35 text-[#B6F5D8] text-[10px] font-medium">
+                    <span className="px-2 py-0.5 rounded-full bg-accent/15 border border-accent/35 text-accent-strong text-[10px] font-medium">
                       জমা হয়েছে {isEditedAfterSubmit ? '· সম্পাদিত' : ''}
                     </span>
                   )}
                   {report?.status === 'skipped' && (
-                    <span className="px-2 py-0.5 rounded-full glass-2 text-[#8EA39A] text-[10px]">
+                    <span className="px-2 py-0.5 rounded-full glass-2 text-muted text-[10px]">
                       বাদ রাখা হয়েছে
                     </span>
                   )}
                 </div>
-                <h2 className="text-lg font-semibold text-[#EDF4F0]">
+                <h2 className="text-lg font-semibold text-text">
                   দৈনিক আমল ও দাওয়াহ চেকলিস্ট
                 </h2>
-                <p className="text-xs text-[#8EA39A]">
-                  কাজের পাশে <Clock className="w-3 h-3 inline text-[#34D399]" /> বাটনে ট্যাপ করে সময় যোগ করুন — কেবল সম্পন্ন আমলের সময় Productive Time-এ যুক্ত হয়।
+                <p className="text-xs text-muted">
+                  কাজের পাশে <Clock className="w-3 h-3 inline text-accent" /> বাটনে ট্যাপ করে সময় যোগ করুন — কেবল সম্পন্ন আমলের সময় Productive Time-এ যুক্ত হয়।
                 </p>
                 <div className="pt-1 flex flex-wrap items-center gap-2 text-xs">
-                  <span className="px-2.5 py-1 rounded-full bg-[#34D399]/15 border border-[#34D399]/35 text-[#B6F5D8] font-medium tabular-nums">
+                  <span className="px-2.5 py-1 rounded-full bg-accent/15 border border-accent/35 text-accent-strong font-medium tabular-nums">
                     আজকের Productive Time: {formatMinutesBn(liveProductiveMinutes)}
                   </span>
                   <Link
                     to="/my-time"
-                    className="text-[11px] text-[#F4A85E] hover:underline"
+                    className="text-[11px] text-soon hover:underline"
                   >
                     স্ক্রিন টাইম ও বিশ্লেষণ →
                   </Link>
@@ -623,7 +634,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                   type="button"
                   onClick={() => setSelectedDate(todayStr)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                    selectedDate === todayStr ? 'forest-btn-primary' : 'text-[#8EA39A] hover:text-[#EDF4F0]'
+                    selectedDate === todayStr ? 'forest-btn-primary' : 'text-muted hover:text-text'
                   }`}
                 >
                   আজ ({todayStr.slice(5)})
@@ -632,7 +643,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                   type="button"
                   onClick={() => setSelectedDate(yesterdayStr)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                    selectedDate === yesterdayStr ? 'forest-btn-primary' : 'text-[#8EA39A] hover:text-[#EDF4F0]'
+                    selectedDate === yesterdayStr ? 'forest-btn-primary' : 'text-muted hover:text-text'
                   }`}
                 >
                   গতকাল ({yesterdayStr.slice(5)})
@@ -642,7 +653,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
               {user?.contactId && (
                 <Link
                   to={`/contacts/${user.contactId}?tab=salah`}
-                  className="text-[11px] text-[#34D399] hover:underline flex items-center gap-1"
+                  className="text-[11px] text-accent hover:underline flex items-center gap-1"
                 >
                   <span>সালাহ ট্র্যাকিং (আজ: {salahRecord ? 'লগ করা হয়েছে' : 'লগ বাকি'})</span>
                 </Link>
@@ -651,17 +662,17 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
           </div>
 
           {loadingToday ? (
-            <div className="glass rounded-[22px] p-10 text-center text-xs text-[#8EA39A] flex items-center justify-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-[#34D399]" />
+            <div className="glass rounded-[22px] p-10 text-center text-xs text-muted flex items-center justify-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-accent" />
               <span>দৈনিক তালিকা লোড হচ্ছে...</span>
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
               {/* Group 1: Amal */}
               <Card>
-                <CardHeader className="border-b border-white/10 pb-3">
-                  <CardTitle className="text-sm font-semibold text-[#EDF4F0] flex items-center gap-2">
-                    <BookOpen className="w-4 h-4 text-[#34D399]" />
+                <CardHeader className="border-b border-line-1 pb-3">
+                  <CardTitle className="text-sm font-semibold text-text flex items-center gap-2">
+                    <BookOpen className="w-4 h-4 text-accent" />
                     <span>ব্যক্তিগত আমল ও ইবাদত ({amalItems.filter((i) => checkedMap[i.key]).length}/{amalItems.length})</span>
                   </CardTitle>
                 </CardHeader>
@@ -674,8 +685,8 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                         key={item.id}
                         className={`p-2.5 sm:p-3 rounded-2xl border flex items-center justify-between gap-2.5 transition-all ${
                           checked
-                            ? 'bg-[#34D399]/14 border-[#34D399]/40 text-[#EDF4F0]'
-                            : 'glass-2 hover:border-white/25 text-[#EDF4F0]/85'
+                            ? 'bg-accent/14 border-accent/40 text-text'
+                            : 'glass-2 hover:border-line-2 text-text/85'
                         }`}
                       >
                         <button
@@ -684,9 +695,9 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                           className="flex-1 min-h-[42px] flex items-center gap-2.5 text-left"
                         >
                           {checked ? (
-                            <CheckCircle2 className="w-5 h-5 text-[#34D399] shrink-0" />
+                            <CheckCircle2 className="w-5 h-5 text-accent shrink-0" />
                           ) : (
-                            <Circle className="w-5 h-5 text-[#5D726A] shrink-0" />
+                            <Circle className="w-5 h-5 text-faint shrink-0" />
                           )}
                           <span className="text-sm font-medium">{item.banglaLabel}</span>
                         </button>
@@ -697,10 +708,10 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                           title="এই কাজের সময় নির্ধারণ করুন"
                           className={`min-h-[36px] px-2.5 py-1 rounded-xl border text-[11px] font-medium flex items-center gap-1 shrink-0 transition-colors tabular-nums ${
                             mins && checked
-                              ? 'bg-[#34D399]/20 border-[#34D399]/40 text-[#B6F5D8]'
+                              ? 'bg-accent/20 border-accent/40 text-accent-strong'
                               : mins && !checked
-                              ? 'bg-white/[0.03] border-white/10 text-[#8EA39A] line-through'
-                              : 'bg-white/[0.04] border-white/15 hover:border-[#34D399]/40 text-[#8EA39A] hover:text-[#EDF4F0]'
+                              ? 'bg-surface-1 border-line-1 text-muted line-through'
+                              : 'bg-surface-1 border-line-2 hover:border-accent/40 text-muted hover:text-text'
                           }`}
                         >
                           <Clock className="w-3 h-3 shrink-0" />
@@ -714,9 +725,9 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
 
               {/* Group 2: Dawah */}
               <Card>
-                <CardHeader className="border-b border-white/10 pb-3">
-                  <CardTitle className="text-sm font-semibold text-[#EDF4F0] flex items-center gap-2">
-                    <HeartHandshake className="w-4 h-4 text-[#F4A85E]" />
+                <CardHeader className="border-b border-line-1 pb-3">
+                  <CardTitle className="text-sm font-semibold text-text flex items-center gap-2">
+                    <HeartHandshake className="w-4 h-4 text-soon" />
                     <span>দাওয়াহ ও জামাআত ({dawahItems.filter((i) => checkedMap[i.key]).length}/{dawahItems.length})</span>
                   </CardTitle>
                 </CardHeader>
@@ -729,8 +740,8 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                         key={item.id}
                         className={`p-2.5 sm:p-3 rounded-2xl border flex items-center justify-between gap-2.5 transition-all ${
                           checked
-                            ? 'bg-[#34D399]/14 border-[#34D399]/40 text-[#EDF4F0]'
-                            : 'glass-2 hover:border-white/25 text-[#EDF4F0]/85'
+                            ? 'bg-accent/14 border-accent/40 text-text'
+                            : 'glass-2 hover:border-line-2 text-text/85'
                         }`}
                       >
                         <button
@@ -739,9 +750,9 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                           className="flex-1 min-h-[42px] flex items-center gap-2.5 text-left"
                         >
                           {checked ? (
-                            <CheckCircle2 className="w-5 h-5 text-[#34D399] shrink-0" />
+                            <CheckCircle2 className="w-5 h-5 text-accent shrink-0" />
                           ) : (
-                            <Circle className="w-5 h-5 text-[#5D726A] shrink-0" />
+                            <Circle className="w-5 h-5 text-faint shrink-0" />
                           )}
                           <span className="text-sm font-medium">{item.banglaLabel}</span>
                         </button>
@@ -752,10 +763,10 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                           title="এই কাজের সময় নির্ধারণ করুন"
                           className={`min-h-[36px] px-2.5 py-1 rounded-xl border text-[11px] font-medium flex items-center gap-1 shrink-0 transition-colors tabular-nums ${
                             mins && checked
-                              ? 'bg-[#34D399]/20 border-[#34D399]/40 text-[#B6F5D8]'
+                              ? 'bg-accent/20 border-accent/40 text-accent-strong'
                               : mins && !checked
-                              ? 'bg-white/[0.03] border-white/10 text-[#8EA39A] line-through'
-                              : 'bg-white/[0.04] border-white/15 hover:border-[#34D399]/40 text-[#8EA39A] hover:text-[#EDF4F0]'
+                              ? 'bg-surface-1 border-line-1 text-muted line-through'
+                              : 'bg-surface-1 border-line-2 hover:border-accent/40 text-muted hover:text-text'
                           }`}
                         >
                           <Clock className="w-3 h-3 shrink-0" />
@@ -772,7 +783,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
           {/* Optional Note & Submit Actions */}
           <div className="glass rounded-[22px] p-5 space-y-4">
             <div>
-              <label className="block text-xs font-medium text-[#8EA39A] mb-1.5">
+              <label className="block text-xs font-medium text-muted mb-1.5">
                 আজকের সংক্ষিপ্ত ব্যক্তিগত নোট / অনুভূতি (ঐচ্ছিক — প্রাইভেসি বন্ধ থাকলে কেউ দেখবে না)
               </label>
               <textarea
@@ -780,13 +791,13 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                 value={noteInput}
                 onChange={(e) => setNoteInput(e.target.value)}
                 placeholder="যেমন: আজ ফজরের পর সূরা ইয়াসিন তিলাওয়াত করেছি এবং এক ভাইকে দাওয়াত দিয়েছি..."
-                className="w-full rounded-xl forest-input p-3 text-sm text-[#EDF4F0] placeholder:text-[#5D726A]"
+                className="w-full rounded-xl forest-input p-3 text-sm text-text placeholder:text-faint"
               />
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="text-[11px] text-[#8EA39A] flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5 text-[#34D399]" />
+              <div className="text-[11px] text-muted flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 text-accent" />
                 <span>আপনার রিপোর্ট ডিফল্টভাবে সম্পূর্ণ ব্যক্তিগত।</span>
               </div>
 
@@ -823,21 +834,21 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3 no-print">
             <div>
-              <h2 className="text-lg font-semibold text-[#EDF4F0]">
+              <h2 className="text-lg font-semibold text-text">
                 {activeTab === 'weekly' ? 'সাপ্তাহিক রিপোর্ট (৭ দিন)' : 'মাসিক রিপোর্ট (৩০ দিন)'}
               </h2>
-              <p className="text-xs text-[#8EA39A]">
+              <p className="text-xs text-muted">
                 আপনার আমল ও দাওয়াহর ধারাবাহিকতা এবং প্রিন্টযোগ্য সারাংশ
               </p>
             </div>
             <Button type="button" onClick={() => window.print()} variant="outline" className="gap-2 text-xs">
-              <Printer className="w-4 h-4 text-[#34D399]" />
+              <Printer className="w-4 h-4 text-accent" />
               প্রিন্ট / PDF রিপোর্ট
             </Button>
           </div>
 
           {loadingSummary || !summaryData ? (
-            <div className="glass rounded-[22px] p-10 text-center text-xs text-[#8EA39A]">
+            <div className="glass rounded-[22px] p-10 text-center text-xs text-muted">
               রিপোর্ট তৈরি হচ্ছে...
             </div>
           ) : (
@@ -853,34 +864,34 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
 
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
                 <div className="glass rounded-[20px] p-4">
-                  <div className="text-xs text-[#8EA39A]">গড় সম্পূর্ণতা</div>
-                  <div className="text-2xl font-serif italic text-[#34D399] mt-1 tabular-nums">
+                  <div className="text-xs text-muted">গড় সম্পূর্ণতা</div>
+                  <div className="text-2xl font-serif italic text-accent mt-1 tabular-nums">
                     {toBanglaDigits(summaryData.avgCompletionPct)}%
                   </div>
                 </div>
                 <div className="glass rounded-[20px] p-4">
-                  <div className="text-xs text-[#8EA39A]">জমাকৃত দিন</div>
-                  <div className="text-2xl font-serif italic text-[#EDF4F0] mt-1 tabular-nums">
+                  <div className="text-xs text-muted">জমাকৃত দিন</div>
+                  <div className="text-2xl font-serif italic text-text mt-1 tabular-nums">
                     {toBanglaDigits(summaryData.submittedDays)}/{toBanglaDigits(summaryData.daysCount)}
                   </div>
                 </div>
                 <div className="glass rounded-[20px] p-4">
-                  <div className="text-xs text-[#8EA39A]">বর্তমান স্ট্রিক</div>
-                  <div className="text-2xl font-serif italic text-[#F4A85E] mt-1 tabular-nums">
+                  <div className="text-xs text-muted">বর্তমান স্ট্রিক</div>
+                  <div className="text-2xl font-serif italic text-soon mt-1 tabular-nums">
                     {toBanglaDigits(streak)} দিন
                   </div>
                 </div>
                 <div className="glass rounded-[20px] p-4">
-                  <div className="text-xs text-[#8EA39A]">দাওয়াহ লগ</div>
-                  <div className="text-2xl font-serif italic text-[#B6F5D8] mt-1 tabular-nums">
+                  <div className="text-xs text-muted">দাওয়াহ লগ</div>
+                  <div className="text-2xl font-serif italic text-accent-strong mt-1 tabular-nums">
                     {toBanglaDigits(summaryData.dawahLogsCount)}টি
                   </div>
                 </div>
                 <div className="glass rounded-[20px] p-4">
-                  <div className="text-xs text-[#8EA39A]">
+                  <div className="text-xs text-muted">
                     {activeTab === 'weekly' ? 'সাপ্তাহিক Productive' : 'মাসিক Productive'}
                   </div>
-                  <div className="text-lg sm:text-xl font-serif italic text-[#34D399] mt-1 tabular-nums">
+                  <div className="text-lg sm:text-xl font-serif italic text-accent mt-1 tabular-nums">
                     {formatMinutesBn(
                       activeTab === 'weekly'
                         ? summaryData.productiveSummary?.weekMinutes || 0
@@ -889,8 +900,8 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                   </div>
                 </div>
                 <div className="glass rounded-[20px] p-4">
-                  <div className="text-xs text-[#8EA39A]">দৈনিক গড় Productive</div>
-                  <div className="text-lg sm:text-xl font-serif italic text-[#B6F5D8] mt-1 tabular-nums">
+                  <div className="text-xs text-muted">দৈনিক গড় Productive</div>
+                  <div className="text-lg sm:text-xl font-serif italic text-accent-strong mt-1 tabular-nums">
                     {formatMinutesBn(summaryData.productiveSummary?.dailyAverageMinutes || 0)}
                   </div>
                 </div>
@@ -904,19 +915,19 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                   <div className="h-64 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={summaryData.dailySeries || []}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
-                        <XAxis dataKey="label" stroke="#8EA39A" fontSize={11} />
-                        <YAxis stroke="#8EA39A" fontSize={11} domain={[0, 100]} />
+                        <CartesianGrid strokeDasharray="3 3" stroke={palette.chartGrid} />
+                        <XAxis dataKey="label" stroke={palette.chartAxis} fontSize={11} />
+                        <YAxis stroke={palette.chartAxis} fontSize={11} domain={[0, 100]} />
                         <Tooltip
                           contentStyle={{
-                            backgroundColor: '#0A1210',
-                            border: '1px solid rgba(255,255,255,0.16)',
+                            backgroundColor: palette.tooltipBg,
+                            border: `1px solid ${palette.tooltipBorder}`,
                             borderRadius: '12px',
-                            color: '#EDF4F0',
+                            color: palette.text,
                             fontSize: '12px',
                           }}
                         />
-                        <Bar dataKey="percentage" fill="#34D399" radius={[6, 6, 0, 0]} name="অগ্রগতি (%)" />
+                        <Bar dataKey="percentage" fill={palette.accent} radius={[6, 6, 0, 0]} name="অগ্রগতি (%)" />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -926,13 +937,13 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Card>
                   <CardHeader>
-                    <CardTitle className="text-sm text-[#34D399]">সবচেয়ে শক্তিশালী আমলসমূহ</CardTitle>
+                    <CardTitle className="text-sm text-accent">সবচেয়ে শক্তিশালী আমলসমূহ</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-2">
                     {(summaryData.bestItems || []).map((it: any) => (
                       <div key={it.key} className="p-3 rounded-xl glass-2 flex items-center justify-between text-xs">
                         <span>{it.banglaLabel}</span>
-                        <span className="font-mono text-[#34D399] tabular-nums">
+                        <span className="font-mono text-accent tabular-nums">
                           {it.doneDays} দিন ({it.percentage}%)
                         </span>
                       </div>
@@ -941,13 +952,13 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                 </Card>
                 <Card>
                   <CardHeader>
-                    <CardTitle className="text-sm text-[#F4A85E]">যেগুলোতে আরও মনোযোগ দেওয়া যায়</CardTitle>
+                    <CardTitle className="text-sm text-soon">যেগুলোতে আরও মনোযোগ দেওয়া যায়</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-2">
                     {(summaryData.focusItems || []).map((it: any) => (
                       <div key={it.key} className="p-3 rounded-xl glass-2 flex items-center justify-between text-xs">
                         <span>{it.banglaLabel}</span>
-                        <span className="font-mono text-[#F4A85E] tabular-nums">
+                        <span className="font-mono text-soon tabular-nums">
                           {it.doneDays} দিন ({it.percentage}%)
                         </span>
                       </div>
@@ -968,33 +979,33 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
           <Card className="lg:col-span-5">
             <CardHeader>
               <CardTitle className="text-sm flex items-center gap-2">
-                <Plus className="w-4 h-4 text-[#34D399]" />
+                <Plus className="w-4 h-4 text-accent" />
                 নতুন দাওয়াহ প্রচেষ্টা যোগ করুন
               </CardTitle>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleAddDawahLog} className="space-y-3">
                 <div>
-                  <label className="block text-xs text-[#8EA39A] mb-1">তারিখ</label>
+                  <label className="block text-xs text-muted mb-1">তারিখ</label>
                   <Input type="date" value={dawahDate} onChange={(e) => setDawahDate(e.target.value)} />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#8EA39A] mb-1">সংশ্লিষ্ট ভাই (ঐচ্ছিক)</label>
+                  <label className="block text-xs text-muted mb-1">সংশ্লিষ্ট ভাই (ঐচ্ছিক)</label>
                   <select
                     value={dawahTargetId}
                     onChange={(e) => setDawahTargetId(e.target.value)}
-                    className="w-full h-10 rounded-xl forest-input px-3 text-xs text-[#EDF4F0]"
+                    className="w-full h-10 rounded-xl forest-input px-3 text-xs text-text"
                   >
-                    <option value="" className="bg-[#0A1210]">ব্যক্তিগত / সাধারণ দাওয়াহ</option>
+                    <option value="" className="bg-surface-solid">ব্যক্তিগত / সাধারণ দাওয়াহ</option>
                     {contactsList.map((c) => (
-                      <option key={c.id} value={c.id} className="bg-[#0A1210]">
+                      <option key={c.id} value={c.id} className="bg-surface-solid">
                         {c.name} {c.area ? `(${c.area})` : ''}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs text-[#8EA39A] mb-1">কাজের বিবরণ *</label>
+                  <label className="block text-xs text-muted mb-1">কাজের বিবরণ *</label>
                   <textarea
                     rows={3}
                     value={dawahDesc}
@@ -1005,7 +1016,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#8EA39A] mb-1">সাড়া / ফলাফল</label>
+                  <label className="block text-xs text-muted mb-1">সাড়া / ফলাফল</label>
                   <Input
                     value={dawahOutcome}
                     onChange={(e) => setDawahOutcome(e.target.value)}
@@ -1025,7 +1036,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
             </CardHeader>
             <CardContent className="space-y-2.5">
               {dawahLogs.length === 0 ? (
-                <div className="py-10 text-center text-xs text-[#8EA39A]">
+                <div className="py-10 text-center text-xs text-muted">
                   এখনো কোনো দাওয়াহ কার্যক্রম যোগ করা হয়নি।
                 </div>
               ) : (
@@ -1033,22 +1044,22 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                   <div key={log.id} className="p-3.5 rounded-2xl glass-2 flex items-start justify-between gap-3">
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                        <span className="font-mono text-[#34D399] tabular-nums">{log.date}</span>
+                        <span className="font-mono text-accent tabular-nums">{log.date}</span>
                         {log.targetName && (
-                          <span className="px-2 py-0.5 rounded-full bg-[#34D399]/12 text-[#B6F5D8]">
+                          <span className="px-2 py-0.5 rounded-full bg-accent/12 text-accent-strong">
                             {log.targetName}
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-[#EDF4F0] leading-relaxed">{log.description}</p>
+                      <p className="text-xs text-text leading-relaxed">{log.description}</p>
                       {log.outcome && (
-                        <p className="text-[11px] text-[#8EA39A]">সাড়া: {log.outcome}</p>
+                        <p className="text-[11px] text-muted">সাড়া: {log.outcome}</p>
                       )}
                     </div>
                     <button
                       type="button"
                       onClick={() => handleDeleteDawahLog(log.id)}
-                      className="p-1.5 rounded-lg text-rose-300/75 hover:text-rose-200 hover:bg-rose-500/15 shrink-0"
+                      className="p-1.5 rounded-lg text-bad hover:text-bad-text hover:bg-bad-soft shrink-0"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1084,20 +1095,20 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
 
           <div className="space-y-2.5">
             {notes.length === 0 ? (
-              <div className="glass rounded-[22px] p-8 text-center text-xs text-[#8EA39A]">
+              <div className="glass rounded-[22px] p-8 text-center text-xs text-muted">
                 কোনো ব্যক্তিগত নোট নেই।
               </div>
             ) : (
               notes.map((n) => (
                 <div key={n.id} className="glass rounded-2xl p-4 flex items-start justify-between gap-3">
                   <div className="space-y-1">
-                    <div className="text-[11px] font-mono text-[#34D399] tabular-nums">{n.date}</div>
-                    <p className="text-sm text-[#EDF4F0]/90 leading-relaxed">{n.body}</p>
+                    <div className="text-[11px] font-mono text-accent tabular-nums">{n.date}</div>
+                    <p className="text-sm text-text/90 leading-relaxed">{n.body}</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => handleDeleteNote(n.id)}
-                    className="p-1.5 rounded-lg text-rose-300/75 hover:text-rose-200 hover:bg-rose-500/15"
+                    className="p-1.5 rounded-lg text-bad hover:text-bad-text hover:bg-bad-soft"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -1116,18 +1127,18 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
           <Card className="lg:col-span-5">
             <CardHeader>
               <CardTitle className="text-sm flex items-center gap-2">
-                <Clock className="w-4 h-4 text-[#34D399]" />
+                <Clock className="w-4 h-4 text-accent" />
                 নতুন দৈনিক রিমাইন্ডার সেট করুন
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <form onSubmit={handleAddReminder} className="space-y-3">
                 <div>
-                  <label className="block text-xs text-[#8EA39A] mb-1">রিমাইন্ডার শিরোনাম</label>
+                  <label className="block text-xs text-muted mb-1">রিমাইন্ডার শিরোনাম</label>
                   <Input value={remTitle} onChange={(e) => setRemTitle(e.target.value)} />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#8EA39A] mb-1">প্রতিদিন সময়</label>
+                  <label className="block text-xs text-muted mb-1">প্রতিদিন সময়</label>
                   <Input type="time" value={remTime} onChange={(e) => setRemTime(e.target.value)} />
                 </div>
                 <Button type="submit" className="w-full text-xs">
@@ -1135,9 +1146,9 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                 </Button>
               </form>
 
-              <div className="pt-3 border-t border-white/10 space-y-2">
-                <div className="text-xs font-medium text-[#EDF4F0]">ব্রাউজার নোটিফিকেশন (ঐচ্ছিক)</div>
-                <p className="text-[11px] text-[#8EA39A]">
+              <div className="pt-3 border-t border-line-1 space-y-2">
+                <div className="text-xs font-medium text-text">ব্রাউজার নোটিফিকেশন (ঐচ্ছিক)</div>
+                <p className="text-[11px] text-muted">
                   অ্যাপ খোলা থাকলে ব্রাউজারে রিমাইন্ডার সতর্কবার্তা পেতে অনুমতি দিতে পারেন।
                 </p>
                 <Button
@@ -1164,17 +1175,17 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
             </CardHeader>
             <CardContent className="space-y-2.5">
               {reminders.length === 0 ? (
-                <div className="py-10 text-center text-xs text-[#8EA39A]">
+                <div className="py-10 text-center text-xs text-muted">
                   কোনো রিমাইন্ডার সেট করা নেই।
                 </div>
               ) : (
                 reminders.map((rem) => (
                   <div key={rem.id} className="p-3.5 rounded-2xl glass-2 flex items-center justify-between gap-3">
                     <div>
-                      <div className="text-sm font-medium text-[#EDF4F0]">
+                      <div className="text-sm font-medium text-text">
                         {rem.title || 'দৈনিক রিপোর্ট'}
                       </div>
-                      <div className="text-xs font-mono text-[#34D399] tabular-nums mt-0.5">
+                      <div className="text-xs font-mono text-accent tabular-nums mt-0.5">
                         প্রতিদিন {rem.time}
                       </div>
                     </div>
@@ -1184,8 +1195,8 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                         onClick={() => handleToggleReminder(rem)}
                         className={`px-3 py-1 rounded-full text-xs border ${
                           rem.isActive
-                            ? 'bg-[#34D399]/15 border-[#34D399]/35 text-[#B6F5D8]'
-                            : 'glass-2 text-[#8EA39A]'
+                            ? 'bg-accent/15 border-accent/35 text-accent-strong'
+                            : 'glass-2 text-muted'
                         }`}
                       >
                         {rem.isActive ? 'চালু' : 'বন্ধ'}
@@ -1193,7 +1204,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                       <button
                         type="button"
                         onClick={() => handleDeleteReminder(rem.id)}
-                        className="p-1.5 rounded-lg text-rose-300/75 hover:text-rose-200"
+                        className="p-1.5 rounded-lg text-bad hover:text-bad-text"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1213,21 +1224,21 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-7 space-y-4">
             <Card>
-              <CardHeader className="border-b border-white/10 pb-4">
+              <CardHeader className="border-b border-line-1 pb-4">
                 <CardTitle className="text-base flex items-center gap-2">
-                  <Shield className="w-5 h-5 text-[#34D399]" />
+                  <Shield className="w-5 h-5 text-accent" />
                   <span>অভিভাবক/অ্যাডমিন মনিটরিং অনুমতি (Monitoring Consent)</span>
                 </CardTitle>
               </CardHeader>
               <CardContent className="pt-5 space-y-4">
                 {sharingToast && (
-                  <div className="p-3 rounded-xl bg-[#34D399]/15 border border-[#34D399]/35 text-[#B6F5D8] text-xs">
+                  <div className="p-3 rounded-xl bg-accent/15 border border-accent/35 text-accent-strong text-xs">
                     {sharingToast}
                   </div>
                 )}
 
-                <div className="p-4 rounded-2xl glass-2 text-xs text-[#EDF4F0]/85 leading-relaxed flex items-start gap-2.5">
-                  <AlertCircle className="w-4 h-4 text-[#34D399] shrink-0 mt-0.5" />
+                <div className="p-4 rounded-2xl glass-2 text-xs text-text/85 leading-relaxed flex items-start gap-2.5">
+                  <AlertCircle className="w-4 h-4 text-accent shrink-0 mt-0.5" />
                   <span>
                     আপনার দৈনিক আমল, দাওয়াহ নোট ও প্রাইভেট ট্র্যাক সম্পূর্ণ আপনার নিয়ন্ত্রণে। মনিটরিং বন্ধ থাকলে কোনো অ্যাডমিন বা দায়িত্বশীল আপনার সেলফ-রিপোর্ট দেখতে পাবেন না। আপনি যখন খুশি এটি চালু বা বন্ধ করতে পারবেন।
                   </span>
@@ -1235,12 +1246,12 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
 
                 {sharing && (
                   <>
-                    <label className="flex items-center justify-between p-4 rounded-2xl border border-[#34D399]/30 bg-[#34D399]/10 cursor-pointer">
+                    <label className="flex items-center justify-between p-4 rounded-2xl border border-accent/30 bg-accent/10 cursor-pointer">
                       <div>
-                        <div className="text-sm font-semibold text-[#EDF4F0]">
+                        <div className="text-sm font-semibold text-text">
                           মনিটরিং শেয়ারিং চালু করুন
                         </div>
-                        <div className="text-xs text-[#8EA39A] mt-0.5">
+                        <div className="text-xs text-muted mt-0.5">
                           এটি চালু থাকলে নিচের নির্বাচিত অংশগুলো অ্যাডমিন ও আপনার দায়িত্বশীল দেখতে পারবেন।
                         </div>
                       </div>
@@ -1249,7 +1260,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                         disabled={savingSharing}
                         checked={sharing.monitoringEnabled}
                         onChange={(e) => handleUpdateSharing({ monitoringEnabled: e.target.checked })}
-                        className="w-5 h-5 accent-[#34D399]"
+                        className="w-5 h-5 accent-accent"
                       />
                     </label>
 
@@ -1291,15 +1302,15 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                           className="flex items-center justify-between p-3.5 rounded-2xl glass-2 cursor-pointer"
                         >
                           <div>
-                            <div className="text-xs font-semibold text-[#EDF4F0]">{opt.label}</div>
-                            <div className="text-[11px] text-[#8EA39A]">{opt.desc}</div>
+                            <div className="text-xs font-semibold text-text">{opt.label}</div>
+                            <div className="text-[11px] text-muted">{opt.desc}</div>
                           </div>
                           <input
                             type="checkbox"
                             disabled={savingSharing || !sharing.monitoringEnabled}
                             checked={Boolean(sharing[opt.key])}
                             onChange={(e) => handleUpdateSharing({ [opt.key]: e.target.checked })}
-                            className="w-4 h-4 accent-[#34D399]"
+                            className="w-4 h-4 accent-accent"
                           />
                         </label>
                       ))}
@@ -1312,18 +1323,18 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
 
           <div className="lg:col-span-5">
             <Card>
-              <CardHeader className="border-b border-white/10 pb-4">
+              <CardHeader className="border-b border-line-1 pb-4">
                 <CardTitle className="text-sm flex items-center gap-2">
-                  <Eye className="w-4 h-4 text-[#34D399]" />
+                  <Eye className="w-4 h-4 text-accent" />
                   এখন কারা দেখতে পাচ্ছে
                 </CardTitle>
               </CardHeader>
               <CardContent className="pt-4 space-y-3">
                 {!sharing?.monitoringEnabled || viewers.length === 0 ? (
                   <div className="p-5 rounded-2xl glass-2 text-center space-y-2">
-                    <Lock className="w-6 h-6 text-[#8EA39A] mx-auto" />
-                    <div className="text-xs font-semibold text-[#EDF4F0]">সম্পূর্ণ ব্যক্তিগত (Private)</div>
-                    <p className="text-[11px] text-[#8EA39A]">
+                    <Lock className="w-6 h-6 text-muted mx-auto" />
+                    <div className="text-xs font-semibold text-text">সম্পূর্ণ ব্যক্তিগত (Private)</div>
+                    <p className="text-[11px] text-muted">
                       এই মুহূর্তে অন্য কেউ আপনার Self Report দেখতে পাচ্ছে না।
                     </p>
                   </div>
@@ -1331,8 +1342,8 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                   <div className="space-y-2">
                     {viewers.map((v, idx) => (
                       <div key={idx} className="p-3 rounded-xl glass-2 flex items-center justify-between text-xs">
-                        <span className="font-medium text-[#EDF4F0]">{v.name}</span>
-                        <span className="px-2 py-0.5 rounded-full bg-[#34D399]/15 text-[#B6F5D8] text-[10px]">
+                        <span className="font-medium text-text">{v.name}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-accent/15 text-accent-strong text-[10px]">
                           {v.role}
                         </span>
                       </div>

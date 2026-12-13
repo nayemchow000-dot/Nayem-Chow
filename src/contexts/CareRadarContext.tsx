@@ -78,6 +78,15 @@ export function CareRadarProvider({ children }: { children: React.ReactNode }) {
     }
   }, [enabled, refreshRadar]);
 
+  useEffect(() => {
+    if (!enabled) return;
+    const handler = () => {
+      refreshRadar();
+    };
+    window.addEventListener('voice-data-mutated', handler);
+    return () => window.removeEventListener('voice-data-mutated', handler);
+  }, [enabled, refreshRadar]);
+
   return (
     <CareRadarContext.Provider
       value={{

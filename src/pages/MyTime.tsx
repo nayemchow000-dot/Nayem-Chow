@@ -146,11 +146,11 @@ export default function MyTime() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="eyebrow text-[#34D399] mb-1">MY TIME · SCREEN & PRODUCTIVE</div>
-          <h1 className="text-2xl sm:text-3xl font-serif italic text-[#EDF4F0]">
+          <div className="eyebrow text-accent mb-1">MY TIME · SCREEN & PRODUCTIVE</div>
+          <h1 className="text-2xl sm:text-3xl font-serif italic text-text">
             My Time · সময় ও স্ক্রিন টাইম
           </h1>
-          <p className="text-xs sm:text-sm text-[#8EA39A] mt-1">
+          <p className="text-xs sm:text-sm text-muted mt-1">
             {data?.displayDateBn || 'বাংলাদেশ সময় (Asia/Dhaka)'} · মোবাইল স্ক্রিন টাইম ও আমল-দাওয়াহর প্রোডাক্টিভ সময়
           </p>
         </div>
@@ -160,7 +160,7 @@ export default function MyTime() {
             type="button"
             onClick={() => setRange('week')}
             className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-              range === 'week' ? 'forest-btn-primary' : 'text-[#8EA39A] hover:text-[#EDF4F0]'
+              range === 'week' ? 'forest-btn-primary' : 'text-muted hover:text-text'
             }`}
           >
             ৭ দিন (Weekly)
@@ -169,7 +169,7 @@ export default function MyTime() {
             type="button"
             onClick={() => setRange('month')}
             className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-              range === 'month' ? 'forest-btn-primary' : 'text-[#8EA39A] hover:text-[#EDF4F0]'
+              range === 'month' ? 'forest-btn-primary' : 'text-muted hover:text-text'
             }`}
           >
             ৩০ দিন (Monthly)
@@ -178,8 +178,8 @@ export default function MyTime() {
       </div>
 
       {loading && !data ? (
-        <div className="glass rounded-[22px] p-12 text-center text-xs text-[#8EA39A] flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-[#34D399]" />
+        <div className="glass rounded-[22px] p-12 text-center text-xs text-muted flex items-center justify-center gap-2">
+          <Loader2 className="w-4 h-4 animate-spin text-accent" />
           <span>সময়ের তথ্য লোড হচ্ছে...</span>
         </div>
       ) : (
@@ -187,15 +187,15 @@ export default function MyTime() {
           {/* 4 Summary Stat Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div className="glass rounded-[20px] p-4 space-y-1">
-              <div className="text-xs text-[#8EA39A] flex items-center gap-1.5">
-                <Smartphone className="w-3.5 h-3.5 text-[#F4A85E]" /> আজকের স্ক্রিন টাইম
+              <div className="text-xs text-muted flex items-center gap-1.5">
+                <Smartphone className="w-3.5 h-3.5 text-soon" /> আজকের স্ক্রিন টাইম
               </div>
-              <div className="text-xl sm:text-2xl font-serif italic text-[#F4A85E] tabular-nums">
+              <div className="text-xl sm:text-2xl font-serif italic text-soon tabular-nums">
                 {st.todayMinutes !== null && st.todayMinutes !== undefined
                   ? formatMinutesBn(st.todayMinutes)
                   : 'লগ বাকি'}
               </div>
-              <div className="text-[11px] text-[#8EA39A]">
+              <div className="text-[11px] text-muted">
                 {st.todayMinutes !== null && st.todayMinutes !== undefined
                   ? getScreenTimeSourceLabelBn(st.todayDataSource)
                   : 'নিচ থেকে যোগ করুন'}
@@ -203,37 +203,37 @@ export default function MyTime() {
             </div>
 
             <div className="glass rounded-[20px] p-4 space-y-1">
-              <div className="text-xs text-[#8EA39A] flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-[#E8CD92]" /> সাপ্তাহিক গড় স্ক্রিন টাইম
+              <div className="text-xs text-muted flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-gold" /> সাপ্তাহিক গড় স্ক্রিন টাইম
               </div>
-              <div className="text-xl sm:text-2xl font-serif italic text-[#E8CD92] tabular-nums">
+              <div className="text-xl sm:text-2xl font-serif italic text-gold tabular-nums">
                 {st.weeklyAverageMinutes > 0 ? formatMinutesBn(st.weeklyAverageMinutes) : '০ মিনিট'}
               </div>
-              <div className="text-[11px] text-[#8EA39A] tabular-nums">
+              <div className="text-[11px] text-muted tabular-nums">
                 রেকর্ডকৃত দিন: {toBanglaDigits(st.recordedDaysInWeek || 0)}/৭ দিন
               </div>
             </div>
 
             <div className="glass rounded-[20px] p-4 space-y-1">
-              <div className="text-xs text-[#8EA39A] flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-[#34D399]" /> আজকের Productive Time
+              <div className="text-xs text-muted flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-accent" /> আজকের Productive Time
               </div>
-              <div className="text-xl sm:text-2xl font-serif italic text-[#34D399] tabular-nums">
+              <div className="text-xl sm:text-2xl font-serif italic text-accent tabular-nums">
                 {formatMinutesBn(pt.todayMinutes || 0)}
               </div>
-              <div className="text-[11px] text-[#8EA39A] tabular-nums">
+              <div className="text-[11px] text-muted tabular-nums">
                 ৭ দিনে মোট: {formatMinutesCompactBn(pt.weekMinutes || 0)}
               </div>
             </div>
 
             <div className="glass rounded-[20px] p-4 space-y-1">
-              <div className="text-xs text-[#8EA39A] flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-[#B6F5D8]" /> মাসিক ও দৈনিক গড়
+              <div className="text-xs text-muted flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-accent-strong" /> মাসিক ও দৈনিক গড়
               </div>
-              <div className="text-xl sm:text-2xl font-serif italic text-[#B6F5D8] tabular-nums">
+              <div className="text-xl sm:text-2xl font-serif italic text-accent-strong tabular-nums">
                 {formatMinutesBn(pt.monthMinutes || 0)}
               </div>
-              <div className="text-[11px] text-[#8EA39A] tabular-nums">
+              <div className="text-[11px] text-muted tabular-nums">
                 দৈনিক গড়: {formatMinutesBn(pt.dailyAverageMinutes || 0)}
               </div>
             </div>
@@ -243,29 +243,29 @@ export default function MyTime() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Screen Time Entry Form */}
             <Card className="lg:col-span-6">
-              <CardHeader className="border-b border-white/10 pb-3.5">
+              <CardHeader className="border-b border-line-1 pb-3.5">
                 <CardTitle className="text-sm sm:text-base flex items-center gap-2">
-                  <Smartphone className="w-4 h-4 text-[#F4A85E]" />
+                  <Smartphone className="w-4 h-4 text-soon" />
                   <span>দৈনিক মোবাইল স্ক্রিন টাইম রিপোর্ট</span>
                 </CardTitle>
               </CardHeader>
               <CardContent className="pt-4">
                 <form onSubmit={handleSaveScreenTime} className="space-y-4">
                   {toast && (
-                    <div className="p-3 rounded-xl bg-[#34D399]/15 border border-[#34D399]/35 text-[#B6F5D8] text-xs flex items-center gap-2">
+                    <div className="p-3 rounded-xl bg-accent/15 border border-accent/35 text-accent-strong text-xs flex items-center gap-2">
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
                       <span>{toast}</span>
                     </div>
                   )}
                   {errorMsg && (
-                    <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/35 text-rose-300 text-xs">
+                    <div className="p-3 rounded-xl bg-bad-soft border border-bad-line text-bad text-xs">
                       {errorMsg}
                     </div>
                   )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs text-[#8EA39A] mb-1">তারিখ (বাংলাদেশ সময়)</label>
+                      <label className="block text-xs text-muted mb-1">তারিখ (বাংলাদেশ সময়)</label>
                       <Input
                         type="date"
                         min={minDateDhaka}
@@ -276,22 +276,22 @@ export default function MyTime() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-[#8EA39A] mb-1">ডেটা উৎস (Data Source)</label>
+                      <label className="block text-xs text-muted mb-1">ডেটা উৎস (Data Source)</label>
                       <select
                         value={dataSource}
                         onChange={(e) => setDataSource(e.target.value as ScreenTimeDataSource)}
-                        className="w-full h-10 rounded-xl forest-input px-3 text-xs text-[#EDF4F0]"
+                        className="w-full h-10 rounded-xl forest-input px-3 text-xs text-text"
                       >
-                        <option value="manual" className="bg-[#0A1210]">
+                        <option value="manual" className="bg-surface-solid">
                           ম্যানুয়াল এন্ট্রি (Digital Wellbeing / iOS থেকে দেখে)
                         </option>
-                        <option value="android_usage_access" className="bg-[#0A1210]">
+                        <option value="android_usage_access" className="bg-surface-solid">
                           Android UsageStats কম্প্যানিয়ন
                         </option>
-                        <option value="ios_screen_time" className="bg-[#0A1210]">
+                        <option value="ios_screen_time" className="bg-surface-solid">
                           iOS Screen Time কম্প্যানিয়ন
                         </option>
-                        <option value="companion_sync" className="bg-[#0A1210]">
+                        <option value="companion_sync" className="bg-surface-solid">
                           অটো কম্প্যানিয়ন সিংক
                         </option>
                       </select>
@@ -300,14 +300,14 @@ export default function MyTime() {
 
                   {/* Quick Presets */}
                   <div>
-                    <div className="text-[11px] text-[#8EA39A] mb-1.5">দ্রুত নির্বাচন:</div>
+                    <div className="text-[11px] text-muted mb-1.5">দ্রুত নির্বাচন:</div>
                     <div className="flex flex-wrap gap-1.5">
                       {SCREEN_TIME_PRESETS.map((p) => (
                         <button
                           key={p.minutes}
                           type="button"
                           onClick={() => applyPreset(p.minutes)}
-                          className="min-h-[36px] px-2.5 py-1 rounded-xl glass-2 hover:border-[#F4A85E]/40 text-xs text-[#EDF4F0] transition-colors"
+                          className="min-h-[36px] px-2.5 py-1 rounded-xl glass-2 hover:border-soon/40 text-xs text-text transition-colors"
                         >
                           {p.label}
                         </button>
@@ -317,7 +317,7 @@ export default function MyTime() {
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs text-[#8EA39A] mb-1">ঘণ্টা (০–২৪)</label>
+                      <label className="block text-xs text-muted mb-1">ঘণ্টা (০–২৪)</label>
                       <Input
                         type="number"
                         min={0}
@@ -328,7 +328,7 @@ export default function MyTime() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-[#8EA39A] mb-1">মিনিট (০–৫৯)</label>
+                      <label className="block text-xs text-muted mb-1">মিনিট (০–৫৯)</label>
                       <Input
                         type="number"
                         min={0}
@@ -341,7 +341,7 @@ export default function MyTime() {
                   </div>
 
                   <div>
-                    <label className="block text-xs text-[#8EA39A] mb-1">সংক্ষিপ্ত মন্তব্য (ঐচ্ছিক)</label>
+                    <label className="block text-xs text-muted mb-1">সংক্ষিপ্ত মন্তব্য (ঐচ্ছিক)</label>
                     <Input
                       value={noteInput}
                       onChange={(e) => setNoteInput(e.target.value)}
@@ -350,7 +350,7 @@ export default function MyTime() {
                   </div>
 
                   <div className="flex items-center justify-between gap-3 pt-1">
-                    <span className="text-xs text-[#F4A85E] font-medium tabular-nums">
+                    <span className="text-xs text-soon font-medium tabular-nums">
                       মোট: {formatMinutesBn(totalEnteredMinutes)}
                     </span>
                     <Button type="submit" disabled={saving} className="gap-1.5 text-xs min-h-[42px]">
@@ -364,14 +364,14 @@ export default function MyTime() {
 
             {/* Today's Productive Time Breakdown */}
             <Card className="lg:col-span-6">
-              <CardHeader className="border-b border-white/10 pb-3.5 flex flex-row items-center justify-between gap-2">
+              <CardHeader className="border-b border-line-1 pb-3.5 flex flex-row items-center justify-between gap-2">
                 <CardTitle className="text-sm sm:text-base flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#34D399]" />
+                  <Sparkles className="w-4 h-4 text-accent" />
                   <span>আজকের আমলভিত্তিক Productive Time</span>
                 </CardTitle>
                 <Link
                   to="/my-track"
-                  className="text-xs text-[#34D399] hover:text-[#B6F5D8] flex items-center gap-1"
+                  className="text-xs text-accent hover:text-accent-strong flex items-center gap-1"
                 >
                   <span>সময় যোগ/সম্পাদনা</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -380,12 +380,12 @@ export default function MyTime() {
               <CardContent className="pt-4 space-y-2.5">
                 {(pt.todayBreakdown || []).length === 0 ? (
                   <div className="py-8 text-center space-y-2">
-                    <p className="text-xs text-[#8EA39A]">
+                    <p className="text-xs text-muted">
                       আজ এখনো কোনো সম্পন্ন আমল বা সময় যুক্ত করা হয়নি।
                     </p>
                     <Link
                       to="/my-track"
-                      className="inline-flex items-center gap-1.5 text-xs text-[#34D399] hover:underline"
+                      className="inline-flex items-center gap-1.5 text-xs text-accent hover:underline"
                     >
                       My Dawah Track-এ যান <ArrowRight className="w-3.5 h-3.5" />
                     </Link>
@@ -397,16 +397,16 @@ export default function MyTime() {
                       className="p-3 rounded-xl glass-2 flex items-center justify-between gap-3 text-xs"
                     >
                       <div className="min-w-0">
-                        <div className="font-medium text-[#EDF4F0] truncate">
+                        <div className="font-medium text-text truncate">
                           {item.checked ? '✓ ' : '○ '}
                           {item.banglaLabel}
                         </div>
                         {!item.checked && item.rawMinutes ? (
-                          <div className="text-[11px] text-[#F4A85E] mt-0.5">
+                          <div className="text-[11px] text-soon mt-0.5">
                             চেক করা হয়নি — মোট Productive Time-এ গণনা হয়নি
                           </div>
                         ) : item.checked && !item.minutes ? (
-                          <div className="text-[11px] text-[#8EA39A] mt-0.5">
+                          <div className="text-[11px] text-muted mt-0.5">
                             সময় উল্লেখ করা হয়নি (অনুমান যোগ করা হয়নি)
                           </div>
                         ) : null}
@@ -414,8 +414,8 @@ export default function MyTime() {
                       <span
                         className={`font-mono shrink-0 tabular-nums px-2.5 py-1 rounded-full border text-[11px] ${
                           item.checked && item.minutes > 0
-                            ? 'bg-[#34D399]/15 border-[#34D399]/35 text-[#B6F5D8]'
-                            : 'border-white/10 text-[#8EA39A]'
+                            ? 'bg-accent/15 border-accent/35 text-accent-strong'
+                            : 'border-line-1 text-muted'
                         }`}
                       >
                         {item.checked && item.minutes > 0
@@ -444,12 +444,12 @@ export default function MyTime() {
           {/* Daily Screen Time History + Platform API Limitation Note */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <Card className="lg:col-span-7">
-              <CardHeader className="border-b border-white/10 pb-3.5">
+              <CardHeader className="border-b border-line-1 pb-3.5">
                 <CardTitle className="text-sm">দৈনিক স্ক্রিন টাইম ইতিহাস</CardTitle>
               </CardHeader>
               <CardContent className="pt-4 space-y-2">
                 {(st.history || []).length === 0 ? (
-                  <p className="text-xs text-[#8EA39A] text-center py-6">
+                  <p className="text-xs text-muted text-center py-6">
                     এই সময়কালে কোনো স্ক্রিন টাইম রেকর্ড নেই।
                   </p>
                 ) : (
@@ -460,14 +460,14 @@ export default function MyTime() {
                     >
                       <div className="space-y-0.5 min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="font-mono text-[#EDF4F0] tabular-nums">{rec.recordDate}</span>
-                          <span className="px-2 py-0.5 rounded-full bg-white/[0.06] text-[#8EA39A] text-[10px]">
+                          <span className="font-mono text-text tabular-nums">{rec.recordDate}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-surface-2 text-muted text-[10px]">
                             {getScreenTimeSourceLabelBn(rec.dataSource)}
                           </span>
                         </div>
-                        {rec.note && <p className="text-[11px] text-[#8EA39A] truncate">{rec.note}</p>}
+                        {rec.note && <p className="text-[11px] text-muted truncate">{rec.note}</p>}
                       </div>
-                      <span className="font-mono font-semibold text-[#F4A85E] tabular-nums shrink-0">
+                      <span className="font-mono font-semibold text-soon tabular-nums shrink-0">
                         {formatMinutesBn(rec.minutes)}
                       </span>
                     </div>
@@ -477,21 +477,21 @@ export default function MyTime() {
             </Card>
 
             <Card className="lg:col-span-5">
-              <CardHeader className="border-b border-white/10 pb-3.5">
+              <CardHeader className="border-b border-line-1 pb-3.5">
                 <CardTitle className="text-sm flex items-center gap-2">
-                  <Info className="w-4 h-4 text-[#34D399]" />
+                  <Info className="w-4 h-4 text-accent" />
                   স্বয়ংক্রিয় স্ক্রিন টাইম ও প্রাইভেসি নীতি
                 </CardTitle>
               </CardHeader>
-              <CardContent className="pt-4 space-y-2.5 text-xs text-[#8EA39A] leading-relaxed">
+              <CardContent className="pt-4 space-y-2.5 text-xs text-muted leading-relaxed">
                 <p>
                   ওয়েব ব্রাউজারের নিরাপত্তা বিধির কারণে কোনো ওয়েব অ্যাপ ফোনের অন্যান্য অ্যাপের মোট স্ক্রিন টাইম স্বয়ংক্রিয়ভাবে পড়তে পারে না।
                 </p>
                 <p>
-                  • <strong className="text-[#EDF4F0]">Android-এ স্বয়ংক্রিয় ট্র্যাকিং:</strong> নেটিভ অ্যাপে <span className="font-mono text-[#B6F5D8]">UsageStatsManager</span> ও ব্যবহারকারীর <span className="font-mono text-[#B6F5D8]">PACKAGE_USAGE_STATS</span> অনুমতি প্রয়োজন।
+                  • <strong className="text-text">Android-এ স্বয়ংক্রিয় ট্র্যাকিং:</strong> নেটিভ অ্যাপে <span className="font-mono text-accent-strong">UsageStatsManager</span> ও ব্যবহারকারীর <span className="font-mono text-accent-strong">PACKAGE_USAGE_STATS</span> অনুমতি প্রয়োজন।
                 </p>
                 <p>
-                  • <strong className="text-[#EDF4F0]">iOS-এ স্বয়ংক্রিয় ট্র্যাকিং:</strong> <span className="font-mono text-[#B6F5D8]">FamilyControls / DeviceActivity</span> ফ্রেমওয়ার্ক ও Screen Time অনুমোদন প্রয়োজন।
+                  • <strong className="text-text">iOS-এ স্বয়ংক্রিয় ট্র্যাকিং:</strong> <span className="font-mono text-accent-strong">FamilyControls / DeviceActivity</span> ফ্রেমওয়ার্ক ও Screen Time অনুমোদন প্রয়োজন।
                 </p>
                 <p>
                   তাই ওয়েবে আপনার সম্মতি ও স্বচ্ছতার জন্য ম্যানুয়াল এন্ট্রি (ফোনের Digital Wellbeing / Screen Time দেখে) এবং ডেটা-সোর্স ট্যাগসহ কম্প্যানিয়ন সিংক উভয়ই সমর্থিত।

@@ -1,0 +1,13 @@
+.aistudio/
+assets/.aistudio/
+dev-scripts/
+fix_*.cjs
+patch*.cjs
+patch_*.js
+test_tables.js
+*.patch
+.env
+.env.*
+!.env.example
+node_modules/
+dist/

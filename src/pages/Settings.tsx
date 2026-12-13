@@ -16,21 +16,61 @@ import {
   Trash2,
   BookOpen,
   Printer,
+  Mic,
+  Activity,
+  CheckCircle2,
+  XCircle,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import { useBranding } from '../contexts/BrandingContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useTheme, THEME_OPTIONS, type ThemePreference, type TextScale } from '../contexts/ThemeContext';
 import { apiFetch } from '../lib/api';
 import { DEFAULT_LOGO_URL } from '../components/BrandLogo';
 import { PortalSettings, TrackerItem } from '../types';
+import {
+  getVoicePreferences,
+  saveVoicePreferences,
+  isAndroidBrowser,
+} from '../lib/voicePrefs';
 
 export default function Settings() {
   const [exporting, setExporting] = useState(false);
   const [saved, setSaved] = useState(false);
   const { refreshFeatureFlags } = useAuth();
+  const { themePref, textScale, setThemePref, setTextScale } = useTheme();
 
   // Existing Preferences State
-  const [theme, setTheme] = useState('dark');
   const [notifications, setNotifications] = useState(true);
+  const [voicePrefs, setVoicePrefs] = useState(() => getVoicePreferences());
+  const [checkingHealth, setCheckingHealth] = useState(false);
+  const [healthError, setHealthError] = useState<string | null>(null);
+  const [healthReport, setHealthReport] = useState<{
+    ok: boolean;
+    checkedAt: string;
+    diagnostics: {
+      apiKeyConfigured: boolean;
+      discoveredCount: number;
+      discoveredModelIds: string[];
+    };
+    models: Array<{
+      model: string;
+      roles: string[];
+      existsInList: boolean;
+      ok: boolean;
+      latencyMs: number;
+      error: string | null;
+    }>;
+    audioTest: {
+      ok: boolean;
+      modelUsed: string | null;
+      latencyMs: number;
+      transcript: string;
+      error: string | null;
+    };
+    vocabularyCount: number;
+  } | null>(null);
 
   // Branding State
   const { branding, refreshBranding } = useBranding();
@@ -80,7 +120,29 @@ export default function Settings() {
 
   useEffect(() => {
     fetchPortalAndTracker();
+    const onVoicePrefsChanged = () => setVoicePrefs(getVoicePreferences());
+    window.addEventListener('voice-prefs-changed', onVoicePrefsChanged);
+    return () => {
+      window.removeEventListener('voice-prefs-changed', onVoicePrefsChanged);
+    };
   }, []);
+
+  const handleRunHealthCheck = async () => {
+    try {
+      setCheckingHealth(true);
+      setHealthError(null);
+      const res = await apiFetch('/api/ai/health');
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'সিস্টেম চেক ব্যর্থ হয়েছে।');
+      }
+      setHealthReport(data);
+    } catch (err: any) {
+      setHealthError(err.message || 'সিস্টেম চেক ব্যর্থ হয়েছে।');
+    } finally {
+      setCheckingHealth(false);
+    }
+  };
 
   useEffect(() => {
     if (branding) {
@@ -204,12 +266,12 @@ export default function Settings() {
 
   const renderImagePreview = (url: string, label: string, isLogo = false) => {
     if (!url) return (
-      <div className="h-16 w-16 flex-shrink-0 rounded-xl glass-2 flex items-center justify-center text-[10px] text-[#5D726A] text-center p-1">
+      <div className="h-16 w-16 flex-shrink-0 rounded-xl glass-2 flex items-center justify-center text-[10px] text-faint text-center p-1">
         No Image
       </div>
     );
     return (
-      <div className={`h-16 w-16 flex-shrink-0 rounded-xl p-1 flex items-center justify-center ${isLogo ? 'bg-white/95 border border-white/25' : 'glass-2'}`}>
+      <div className={`h-16 w-16 flex-shrink-0 rounded-xl p-1 flex items-center justify-center ${isLogo ? 'bg-white/95 border border-line-2' : 'glass-2'}`}>
         <img src={url} alt={label} className="max-h-full max-w-full object-contain" />
       </div>
     );
@@ -220,18 +282,18 @@ export default function Settings() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <span className="eyebrow">PREFERENCES, TRACKER & BRANDING</span>
-          <h1 className="text-2xl sm:text-3xl font-serif italic text-[#EDF4F0] flex items-center gap-3 mt-1">
-            <SettingsIcon className="w-6 h-6 text-[#34D399]" />
+          <h1 className="text-2xl sm:text-3xl font-serif italic text-text flex items-center gap-3 mt-1">
+            <SettingsIcon className="w-6 h-6 text-accent" />
             System Settings
           </h1>
-          <p className="text-[#8EA39A] mt-1 text-sm">Manage portal feature flags, tracker items, Care Radar thresholds, and branding</p>
+          <p className="text-muted mt-1 text-sm">Manage portal feature flags, tracker items, Care Radar thresholds, and branding</p>
         </div>
 
         <Link
           to="/monitoring"
-          className="px-4 py-2 rounded-xl glass-2 hover:border-[#34D399]/40 text-xs text-[#B6F5D8] flex items-center gap-2 self-start sm:self-auto"
+          className="px-4 py-2 rounded-xl glass-2 hover:border-accent/40 text-xs text-accent-strong flex items-center gap-2 self-start sm:self-auto"
         >
-          <Printer className="w-4 h-4 text-[#34D399]" />
+          <Printer className="w-4 h-4 text-accent" />
           <span>প্রিন্টযোগ্য মনিটরিং সারাংশ</span>
         </Link>
       </div>
@@ -241,40 +303,40 @@ export default function Settings() {
         <Card>
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
-              <Sliders className="w-5 h-5 text-[#34D399]" />
+              <Sliders className="w-5 h-5 text-accent" />
               Portal Features & Care Radar Thresholds
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <label className="flex items-center justify-between p-3.5 rounded-2xl glass-2 cursor-pointer">
               <div>
-                <div className="text-sm font-medium text-[#EDF4F0]">My Dawah Track সক্রিয় রাখুন</div>
-                <div className="text-xs text-[#8EA39A]">সদস্যদের দৈনিক আমল ও দাওয়াহ ট্র্যাকার পেজ</div>
+                <div className="text-sm font-medium text-text">My Dawah Track সক্রিয় রাখুন</div>
+                <div className="text-xs text-muted">সদস্যদের দৈনিক আমল ও দাওয়াহ ট্র্যাকার পেজ</div>
               </div>
               <input
                 type="checkbox"
                 checked={portalForm.featureMyDawahTrack}
                 onChange={(e) => setPortalForm((p) => ({ ...p, featureMyDawahTrack: e.target.checked }))}
-                className="w-4 h-4 accent-[#34D399]"
+                className="w-4 h-4 accent-accent"
               />
             </label>
 
             <label className="flex items-center justify-between p-3.5 rounded-2xl glass-2 cursor-pointer">
               <div>
-                <div className="text-sm font-medium text-[#EDF4F0]">Care Radar সক্রিয় রাখুন</div>
-                <div className="text-xs text-[#8EA39A]">অ্যাডমিন ও দায়িত্বশীলদের জন্য কেয়ার সতর্কতা ও করণীয়</div>
+                <div className="text-sm font-medium text-text">Care Radar সক্রিয় রাখুন</div>
+                <div className="text-xs text-muted">অ্যাডমিন ও দায়িত্বশীলদের জন্য কেয়ার সতর্কতা ও করণীয়</div>
               </div>
               <input
                 type="checkbox"
                 checked={portalForm.featureCareRadar}
                 onChange={(e) => setPortalForm((p) => ({ ...p, featureCareRadar: e.target.checked }))}
-                className="w-4 h-4 accent-[#34D399]"
+                className="w-4 h-4 accent-accent"
               />
             </label>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
               <div>
-                <label className="block text-[11px] text-[#8EA39A] mb-1">যোগাযোগ নেই (শীঘ্রই - দিন)</label>
+                <label className="block text-[11px] text-muted mb-1">যোগাযোগ নেই (শীঘ্রই - দিন)</label>
                 <Input
                   type="number"
                   min={1}
@@ -284,7 +346,7 @@ export default function Settings() {
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-[#8EA39A] mb-1">যোগাযোগ নেই (জরুরি - দিন)</label>
+                <label className="block text-[11px] text-muted mb-1">যোগাযোগ নেই (জরুরি - দিন)</label>
                 <Input
                   type="number"
                   min={2}
@@ -294,7 +356,7 @@ export default function Settings() {
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-[#8EA39A] mb-1">একই ধাপে স্থির (দিন)</label>
+                <label className="block text-[11px] text-muted mb-1">একই ধাপে স্থির (দিন)</label>
                 <Input
                   type="number"
                   min={5}
@@ -316,10 +378,10 @@ export default function Settings() {
         <Card>
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
-              <ListChecks className="w-5 h-5 text-[#34D399]" />
+              <ListChecks className="w-5 h-5 text-accent" />
               My Dawah Track আইটেম তালিকা
             </CardTitle>
-            <p className="text-xs text-[#F4A85E]">
+            <p className="text-xs text-soon">
               নমুনা তালিকা — চূড়ান্ত তালিকা অ্যাডমিন নির্ধারণ করবেন
             </p>
           </CardHeader>
@@ -334,10 +396,10 @@ export default function Settings() {
               <select
                 value={newItemGroup}
                 onChange={(e) => setNewItemGroup(e.target.value as 'amal' | 'dawah')}
-                className="h-10 rounded-xl forest-input px-3 text-xs text-[#EDF4F0]"
+                className="h-10 rounded-xl forest-input px-3 text-xs text-text"
               >
-                <option value="amal" className="bg-[#0A1210]">ব্যক্তিগত আমল</option>
-                <option value="dawah" className="bg-[#0A1210]">দাওয়াহ ও জামাআত</option>
+                <option value="amal" className="bg-surface-solid">ব্যক্তিগত আমল</option>
+                <option value="dawah" className="bg-surface-solid">দাওয়াহ ও জামাআত</option>
               </select>
               <Button type="submit" size="sm" className="gap-1 shrink-0 h-10 px-4">
                 <Plus className="w-4 h-4" />
@@ -349,10 +411,10 @@ export default function Settings() {
               {trackerItems.map((it) => (
                 <div key={it.id} className="p-3 rounded-xl glass-2 flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0">
-                    <div className={`font-medium truncate ${it.isActive ? 'text-[#EDF4F0]' : 'text-[#5D726A] line-through'}`}>
+                    <div className={`font-medium truncate ${it.isActive ? 'text-text' : 'text-faint line-through'}`}>
                       {it.banglaLabel}
                     </div>
-                    <div className="text-[10px] text-[#8EA39A]">
+                    <div className="text-[10px] text-muted">
                       {it.group === 'amal' ? 'ব্যক্তিগত আমল' : 'দাওয়াহ ও জামাআত'}
                     </div>
                   </div>
@@ -362,8 +424,8 @@ export default function Settings() {
                       onClick={() => handleToggleTrackerItem(it)}
                       className={`px-2.5 py-1 rounded-full text-[10px] border ${
                         it.isActive
-                          ? 'bg-[#34D399]/15 border-[#34D399]/35 text-[#B6F5D8]'
-                          : 'glass-2 text-[#8EA39A]'
+                          ? 'bg-accent/15 border-accent/35 text-accent-strong'
+                          : 'glass-2 text-muted'
                       }`}
                     >
                       {it.isActive ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
@@ -371,7 +433,7 @@ export default function Settings() {
                     <button
                       type="button"
                       onClick={() => handleDeleteTrackerItem(it.id)}
-                      className="p-1.5 rounded-lg text-rose-300/75 hover:text-rose-200"
+                      className="p-1.5 rounded-lg text-bad hover:text-bad-text"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -386,12 +448,12 @@ export default function Settings() {
         <Card>
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
-              <LayoutTemplate className="w-5 h-5 text-[#34D399]" />
+              <LayoutTemplate className="w-5 h-5 text-accent" />
               Website Branding
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <p className="text-sm text-[#8EA39A] mb-4">
+            <p className="text-sm text-muted mb-4">
               Upload your logos directly from your device.
             </p>
 
@@ -399,7 +461,7 @@ export default function Settings() {
               <div key={field} className="flex gap-4 items-start">
                 {renderImagePreview(brandingForm[field as keyof typeof brandingForm], field, true)}
                 <div className="flex-1">
-                  <label className="block text-xs font-medium text-[#8EA39A] mb-1 capitalize">
+                  <label className="block text-xs font-medium text-muted mb-1 capitalize">
                     {field.replace(/([A-Z])/g, ' $1').trim()}
                   </label>
                   <input
@@ -415,7 +477,7 @@ export default function Settings() {
                         reader.readAsDataURL(file);
                       }
                     }}
-                    className="w-full forest-input rounded-xl text-sm px-3 py-2 file:mr-4 file:py-1 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-[#34D399]/15 file:text-[#B6F5D8] hover:file:bg-[#34D399]/25"
+                    className="w-full forest-input rounded-xl text-sm px-3 py-2 file:mr-4 file:py-1 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-accent/15 file:text-accent-strong hover:file:bg-accent/25"
                   />
                 </div>
               </div>
@@ -436,12 +498,12 @@ export default function Settings() {
         <Card>
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
-              <ImageIcon className="w-5 h-5 text-[#34D399]" />
+              <ImageIcon className="w-5 h-5 text-accent" />
               Visual Assets
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <p className="text-sm text-[#8EA39A] mb-4">
+            <p className="text-sm text-muted mb-4">
               Upload decorative images for backgrounds and corners across the app.
             </p>
 
@@ -449,7 +511,7 @@ export default function Settings() {
               <div key={field} className="flex gap-4 items-start">
                 {renderImagePreview(brandingForm[field as keyof typeof brandingForm], field)}
                 <div className="flex-1">
-                  <label className="block text-xs font-medium text-[#8EA39A] mb-1 capitalize">
+                  <label className="block text-xs font-medium text-muted mb-1 capitalize">
                     {field.replace(/([A-Z])/g, ' $1').trim()}
                   </label>
                   <input
@@ -465,7 +527,7 @@ export default function Settings() {
                         reader.readAsDataURL(file);
                       }
                     }}
-                    className="w-full forest-input rounded-xl text-sm px-3 py-2 file:mr-4 file:py-1 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-[#34D399]/15 file:text-[#B6F5D8] hover:file:bg-[#34D399]/25"
+                    className="w-full forest-input rounded-xl text-sm px-3 py-2 file:mr-4 file:py-1 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-accent/15 file:text-accent-strong hover:file:bg-accent/25"
                   />
                 </div>
               </div>
@@ -486,19 +548,19 @@ export default function Settings() {
         <Card>
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
-              <Shield className="w-5 h-5 text-[#34D399]" />
+              <Shield className="w-5 h-5 text-accent" />
               Data Management
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <p className="text-sm text-[#8EA39A] mb-4">
+            <p className="text-sm text-muted mb-4">
               Export your Dawah members data for backup or offline analysis.
             </p>
             <Button
               variant="outline"
               onClick={handleExport}
               disabled={exporting}
-              className="w-full flex items-center justify-center gap-2 border-[#34D399]/30 text-[#B6F5D8] hover:bg-[#34D399]/15"
+              className="w-full flex items-center justify-center gap-2 border-accent/30 text-accent-strong hover:bg-accent/15"
             >
               <Download className="w-4 h-4" />
               {exporting ? 'Exporting...' : 'Export Contacts (CSV)'}
@@ -510,35 +572,83 @@ export default function Settings() {
         <Card>
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
-              <SettingsIcon className="w-5 h-5 text-[#34D399]" />
+              <SettingsIcon className="w-5 h-5 text-accent" />
               Preferences
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-6">
-            <div className="flex items-center justify-between">
+            <div className="space-y-2.5">
               <div className="flex items-center gap-3">
-                <Moon className="w-5 h-5 text-[#8EA39A]" />
+                <Moon className="w-5 h-5 text-muted" />
                 <div>
-                  <div className="text-sm font-medium text-[#EDF4F0]">Theme</div>
-                  <div className="text-xs text-[#8EA39A]">Application appearance</div>
+                  <div className="text-sm font-medium text-text">Theme (থিম)</div>
+                  <div className="text-xs text-muted">Application appearance across devices</div>
                 </div>
               </div>
-              <select
-                value={theme}
-                onChange={(e) => setTheme(e.target.value)}
-                className="forest-input rounded-xl text-sm px-3 py-1.5"
-              >
-                <option value="dark" className="bg-[#0A1210]">Dark Theme</option>
-                <option value="light" disabled className="bg-[#0A1210]">Light Theme (Coming Soon)</option>
-              </select>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                {THEME_OPTIONS.map((opt) => {
+                  const active = themePref === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setThemePref(opt.id as ThemePreference)}
+                      aria-pressed={active}
+                      className={`p-2.5 rounded-xl border text-left transition-all flex items-center gap-2 cursor-pointer ${
+                        active
+                          ? 'bg-accent/15 border-accent text-text'
+                          : 'bg-surface-1 border-line-1 text-muted hover:text-text hover:bg-surface-2'
+                      }`}
+                    >
+                      <span
+                        className="w-4 h-4 rounded-full shrink-0 border border-line-2"
+                        style={{
+                          background: `linear-gradient(135deg, ${opt.swatchBg} 50%, ${opt.swatchAccent} 50%)`,
+                        }}
+                      />
+                      <span className="text-xs font-medium truncate">{opt.shortBn}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-medium text-text">লেখার আকার (Text Scale)</div>
+                <div className="text-xs text-muted">পড়ার সুবিধার্থে ফন্টের আকার</div>
+              </div>
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-surface-1 border border-line-1">
+                {(
+                  [
+                    { value: 'sm', label: 'A−' },
+                    { value: 'md', label: 'A' },
+                    { value: 'lg', label: 'A+' },
+                  ] as Array<{ value: TextScale; label: string }>
+                ).map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    onClick={() => setTextScale(item.value)}
+                    aria-pressed={textScale === item.value}
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                      textScale === item.value
+                        ? 'bg-accent text-accent-ink'
+                        : 'text-muted hover:text-text hover:bg-surface-2'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <Bell className="w-5 h-5 text-[#8EA39A]" />
+                <Bell className="w-5 h-5 text-muted" />
                 <div>
-                  <div className="text-sm font-medium text-[#EDF4F0]">Notifications</div>
-                  <div className="text-xs text-[#8EA39A]">In-app alerts and reminders</div>
+                  <div className="text-sm font-medium text-text">Notifications</div>
+                  <div className="text-xs text-muted">In-app alerts and reminders</div>
                 </div>
               </div>
               <label className="relative inline-flex items-center cursor-pointer">
@@ -548,11 +658,11 @@ export default function Settings() {
                   checked={notifications}
                   onChange={(e) => setNotifications(e.target.checked)}
                 />
-                <div className="w-11 h-6 bg-white/15 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#34D399]"></div>
+                <div className="w-11 h-6 bg-surface-3 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-accent"></div>
               </label>
             </div>
 
-            <div className="pt-4 border-t border-white/[0.08]">
+            <div className="pt-4 border-t border-line-1">
               <Button
                 onClick={handleSave}
                 className="w-full flex items-center justify-center gap-2"
@@ -564,30 +674,211 @@ export default function Settings() {
           </CardContent>
         </Card>
 
+        {/* Voice Command & Privacy Limits Card ("ভয়েস") */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg flex items-center gap-2">
+              <Mic className="w-5 h-5 text-accent" />
+              ভয়েস কমান্ড ও প্রাইভেসি সীমা
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="p-3.5 rounded-2xl glass-hot text-xs text-text/90 leading-relaxed">
+              <div className="font-semibold text-soon mb-1">ব্রাউজার সীমাবদ্ধতা (সৎ তথ্য)</div>
+              ওয়েব অ্যাপ ব্রাউজারের ব্যাকগ্রাউন্ডে বা “ওয়েক ওয়ার্ড” শুনে নিজে থেকে চালু হতে পারে না। শুধুমাত্র মাইক বোতামে ট্যাপ করলে বা <span className="font-mono">Ctrl/⌘+Shift+V</span> চাপলে শোনা শুরু হয় এবং ধারাবাহিক মোড শুধু প্যানেল খোলা থাকা পর্যন্তই চালু থাকে।
+            </div>
+
+            <label className="flex items-center justify-between p-3.5 rounded-2xl glass-2 cursor-pointer gap-3">
+              <div>
+                <div className="text-sm font-medium text-text">ভয়েস উত্তর (Text-to-Speech)</div>
+                <div className="text-xs text-muted">কমান্ড সম্পন্ন হলে বাংলায় সংক্ষিপ্ত মৌখিক উত্তর শোনাবে</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={voicePrefs.spokenReplyEnabled}
+                onChange={(e) => {
+                  const updated = saveVoicePreferences({ spokenReplyEnabled: e.target.checked });
+                  setVoicePrefs(updated);
+                }}
+                className="w-4 h-4 accent-accent"
+              />
+            </label>
+
+            <label className="flex items-center justify-between p-3.5 rounded-2xl glass-2 cursor-pointer gap-3">
+              <div>
+                <div className="text-sm font-medium text-text">
+                  ঐচ্ছিক লাইভ প্রিভিউ (ব্রাউজার স্পিচ)
+                </div>
+                <div className="text-xs text-muted">
+                  রেকর্ডিংয়ের সময় খসড়া লেখা দেখায় (মূল রূপান্তর সবসময় Gemini করে)।{' '}
+                  {isAndroidBrowser() && (
+                    <span className="text-soon">Android-এ মাইক কনফ্লিক্ট এড়াতে ডিফল্ট বন্ধ রাখা হয়েছে।</span>
+                  )}
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={voicePrefs.livePreviewEnabled}
+                onChange={(e) => {
+                  const updated = saveVoicePreferences({ livePreviewEnabled: e.target.checked });
+                  setVoicePrefs(updated);
+                }}
+                className="w-4 h-4 accent-accent"
+              />
+            </label>
+
+            <label className="flex items-center justify-between p-3.5 rounded-2xl glass-2 cursor-pointer gap-3">
+              <div>
+                <div className="text-sm font-medium text-text">দীর্ঘ নোটে নীরবতায় অটো-স্টপ</div>
+                <div className="text-xs text-muted">চালু থাকলে ১.৫ সেকেন্ড চুপ থাকলেই পর্যবেক্ষণ রেকর্ডিং থেমে যাবে</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={voicePrefs.vadAutoStopForNotes}
+                onChange={(e) => {
+                  const updated = saveVoicePreferences({ vadAutoStopForNotes: e.target.checked });
+                  setVoicePrefs(updated);
+                }}
+                className="w-4 h-4 accent-accent"
+              />
+            </label>
+          </CardContent>
+        </Card>
+
+        {/* AI / Voice System Health Check Card */}
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between gap-3">
+              <CardTitle className="text-lg flex items-center gap-2">
+                <Activity className="w-5 h-5 text-accent" />
+                AI / ভয়েস সিস্টেম চেক
+              </CardTitle>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleRunHealthCheck}
+                disabled={checkingHealth}
+                className="gap-1.5"
+              >
+                {checkingHealth ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    চেক হচ্ছে...
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    এখনই চেক করুন
+                  </>
+                )}
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3 text-xs">
+            <p className="text-muted">
+              Gemini API Key, ডিসকভার্ড মডেল তালিকা, এবং ২ সেকেন্ডের নমুনা অডিও ট্রান্সক্রিপশন লাইভ যাচাই করে।
+            </p>
+
+            {healthError && (
+              <div className="p-3 rounded-xl glass-alert text-bad-text">{healthError}</div>
+            )}
+
+            {healthReport && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="p-2.5 rounded-xl glass-2">
+                    <div className="text-[10px] text-muted">API Key</div>
+                    <div className={`font-semibold ${healthReport.diagnostics.apiKeyConfigured ? 'text-accent' : 'text-bad'}`}>
+                      {healthReport.diagnostics.apiKeyConfigured ? 'সক্রিয় ✓' : 'নেই ✗'}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl glass-2">
+                    <div className="text-[10px] text-muted">মডেল তালিকা</div>
+                    <div className="font-mono font-semibold text-text">
+                      {healthReport.diagnostics.discoveredCount} টি
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl glass-2">
+                    <div className="text-[10px] text-muted">বাংলা শব্দভাণ্ডার</div>
+                    <div className="font-mono font-semibold text-text">
+                      {healthReport.vocabularyCount} শব্দ
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2-second Audio Probe Result */}
+                <div className={`p-3 rounded-xl border ${healthReport.audioTest.ok ? 'bg-accent/10 border-accent/30' : 'glass-alert'}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-text flex items-center gap-1.5">
+                      {healthReport.audioTest.ok ? (
+                        <CheckCircle2 className="w-4 h-4 text-accent" />
+                      ) : (
+                        <XCircle className="w-4 h-4 text-bad" />
+                      )}
+                      ২ সেকেন্ড টেস্ট অডিও প্রোব
+                    </span>
+                    <span className="font-mono text-[11px] text-accent-strong">
+                      {healthReport.audioTest.modelUsed || '—'} · {healthReport.audioTest.latencyMs}ms
+                    </span>
+                  </div>
+                  {healthReport.audioTest.error && (
+                    <div className="text-[11px] text-bad-text mt-1">{healthReport.audioTest.error}</div>
+                  )}
+                </div>
+
+                {/* Per-model probes */}
+                <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                  {healthReport.models.map((m) => (
+                    <div key={m.model} className="p-2.5 rounded-xl glass-2 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono text-[11px] text-text truncate">
+                          {m.model}
+                        </div>
+                        <div className="text-[10px] text-muted">
+                          roles: {m.roles.join(', ')} · inList: {m.existsInList ? 'yes' : 'no'}
+                        </div>
+                        {m.error && <div className="text-[10px] text-bad truncate">{m.error}</div>}
+                      </div>
+                      <div className="shrink-0 flex items-center gap-1.5 font-mono text-[11px]">
+                        <span className="text-muted">{m.latencyMs}ms</span>
+                        {m.ok ? (
+                          <CheckCircle2 className="w-4 h-4 text-accent" />
+                        ) : (
+                          <XCircle className="w-4 h-4 text-bad" />
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
         {/* Bengali Admin Guide Card ("নির্দেশিকা") */}
         <Card className="xl:col-span-2">
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
-              <BookOpen className="w-5 h-5 text-[#34D399]" />
+              <BookOpen className="w-5 h-5 text-accent" />
               নির্দেশিকা (Admin & Coordinator Quick Guide)
             </CardTitle>
           </CardHeader>
-          <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-[#EDF4F0]/85 leading-relaxed">
+          <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-text/85 leading-relaxed">
             <div className="p-4 rounded-2xl glass-2 space-y-1.5">
-              <div className="font-semibold text-[#B6F5D8]">১. Self Report ও সম্মতি নীতি</div>
-              <p className="text-[#8EA39A]">
+              <div className="font-semibold text-accent-strong">১. Self Report ও সম্মতি নীতি</div>
+              <p className="text-muted">
                 প্রতিটি সদস্যের My Dawah Track রিপোর্ট ডিফল্টভাবে ব্যক্তিগত। সদস্য Privacy ট্যাব থেকে মনিটরিং চালু না করলে অ্যাডমিন বা দায়িত্বশীল তা দেখতে পাবেন না।
               </p>
             </div>
             <div className="p-4 rounded-2xl glass-2 space-y-1.5">
-              <div className="font-semibold text-[#F4A85E]">২. Care Radar ও চক্রাকার ফলো-আপ</div>
-              <p className="text-[#8EA39A]">
+              <div className="font-semibold text-soon">২. Care Radar ও চক্রাকার ফলো-আপ</div>
+              <p className="text-muted">
                 সদস্য তালিকায় লাল/হলুদ বেল আইকনে ক্লিক করলে কেয়ার প্ল্যান ড্রয়ার খুলবে। “করেছি — আপডেট দিন” চাপলে ফলাফল সেভ হয়ে স্বয়ংক্রিয়ভাবে পরবর্তী ধাপ তৈরি হবে।
               </p>
             </div>
             <div className="p-4 rounded-2xl glass-2 space-y-1.5">
-              <div className="font-semibold text-[#34D399]">৩. দায়িত্বশীল ও ভয়েস আপডেট</div>
-              <p className="text-[#8EA39A]">
+              <div className="font-semibold text-accent">৩. দায়িত্বশীল ও ভয়েস আপডেট</div>
+              <p className="text-muted">
                 মেম্বার অ্যাকাউন্টস পেজ থেকে যেকোনো সদস্যকে “দায়িত্বশীল” রোল এবং নির্দিষ্ট ভাইদের দায়িত্ব দেওয়া যায়। ভয়েস নোট অ্যাডমিনের অনুমোদন ছাড়া সংরক্ষিত হয় না।
               </p>
             </div>

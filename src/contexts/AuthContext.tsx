@@ -37,6 +37,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [featureFlags, setFeatureFlags] = useState<PortalSettings>(DEFAULT_FLAGS);
 
   const refreshFeatureFlags = async () => {
+    const savedToken = localStorage.getItem('kotbari_auth_token');
+    if (!savedToken) return;
     try {
       const res = await apiFetch('/api/portal/settings');
       if (res.ok) {
@@ -53,7 +55,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!savedToken) {
       setUser(null);
       setLoading(false);
-      refreshFeatureFlags();
       return;
     }
 
@@ -142,6 +143,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     document.cookie = 'kotbari_token=; path=/; max-age=0';
     setToken(null);
     setUser(null);
+    setFeatureFlags(DEFAULT_FLAGS);
   };
 
   const updatePrivacy = async (settings: Partial<MemberAccount>) => {
