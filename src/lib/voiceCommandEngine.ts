@@ -14,15 +14,21 @@ import {
   memberSharingSettings,
   memberSharingLog,
   voiceCommandLogs,
+  memberAssignments,
+  contactAmalRecords,
+  personDuplicateFlags,
+  circleAuditLog,
 } from "../db/schema";
-import { eq, desc, and, asc } from "drizzle-orm";
+import { eq, desc, and, asc, inArray } from "drizzle-orm";
 import {
   ResolvedAuthUser,
   canAccessContact,
   canCareForContact,
   canUseVoiceForContact,
+  canMemberAddPeople,
   getPortalFeatureFlags,
 } from "./accessControl";
+import { normalizeBdPhone, sanitizePlainText, isLikelySamePersonName } from "./circleUtils";
 import {
   discoverModels,
   getAiClient,
@@ -62,6 +68,7 @@ export const NAV_TARGET_ROUTES: Record<string, string> = {
   monitoring: "/monitoring",
   ai_dashboard: "/ai-dashboard",
   my_track: "/my-track",
+  my_circle: "/my-circle",
   my_time: "/my-time",
   my_reports: "/my-reports",
   my_dashboard: "/my-dashboard",
@@ -82,6 +89,7 @@ const navigateSchema = z.object({
     "monitoring",
     "ai_dashboard",
     "my_track",
+    "my_circle",
     "my_time",
     "my_reports",
     "my_dashboard",
@@ -179,6 +187,27 @@ const refuseDeleteSchema = z.object({
 
 const tourControlSchema = z.object({
   action: z.enum(["start", "next", "prev", "skip"]),
+});
+
+const circleAddPersonSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  phone: z.string().trim().max(30).optional().nullable(),
+  area: z.string().trim().max(120).optional().nullable(),
+  relationshipLabel: z.string().trim().max(80).optional().nullable(),
+});
+
+const circleLogAmalSchema = z.object({
+  memberQuery: z.string().trim().min(1).max(120),
+  dateExpression: z.string().trim().max(80).optional().nullable(),
+  itemHints: z.array(z.string().trim()).optional().default([]),
+  note: z.string().trim().max(1000).optional().nullable(),
+});
+
+const circleAddFollowupSchema = z.object({
+  memberQuery: z.string().trim().min(1).max(120),
+  dateExpression: z.string().trim().max(80).optional().nullable(),
+  topic: z.string().trim().max(300).optional().nullable(),
+  nextAction: z.string().trim().max(300).optional().nullable(),
 });
 
 // ==========================================
@@ -409,6 +438,56 @@ const VOICE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
       required: ["action"],
     },
   },
+  {
+    name: "circle_add_person",
+    description: "Add a new supervised person to the logged-in user's My Circle ('আমার তত্ত্বাবধানে' — e.g. 'নতুন সদস্য যোগ করো, নাম রাকিব, এলাকা রামপুর').",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        name: { type: Type.STRING },
+        phone: { type: Type.STRING },
+        area: { type: Type.STRING },
+        relationshipLabel: { type: Type.STRING },
+      },
+      required: ["name"],
+    },
+  },
+  {
+    name: "circle_log_amal",
+    description: "Record daily Amal checklist items for a person in My Circle (e.g. 'রাকিবের আজ ফজরের জামাত হয়েছে, কুরআন পড়েনি').",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        memberQuery: { type: Type.STRING },
+        dateExpression: { type: Type.STRING },
+        itemHints: { type: Type.ARRAY, items: { type: Type.STRING } },
+        note: { type: Type.STRING },
+      },
+      required: ["memberQuery"],
+    },
+  },
+  {
+    name: "circle_query_pending",
+    description: "Ask which people in My Circle still need today's Amal record ('আজ কার আমল রেকর্ড বাকি?').",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {},
+    },
+  },
+  {
+    name: "circle_add_followup",
+    description: "Schedule or log a follow-up reminder for a person in My Circle ('রাকিবকে কাল ফোন করতে হবে').",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        memberQuery: { type: Type.STRING },
+        dateExpression: { type: Type.STRING },
+        topic: { type: Type.STRING },
+        nextAction: { type: Type.STRING },
+      },
+      required: ["memberQuery"],
+    },
+  },
 ];
 
 export interface VoiceClientAction {
@@ -450,6 +529,10 @@ const MEMBER_ALLOWED_INTENTS = new Set([
   "my_track_submit_or_skip",
   "my_track_add_note",
   "my_track_toggle_monitoring",
+  "circle_add_person",
+  "circle_log_amal",
+  "circle_query_pending",
+  "circle_add_followup",
   "summary_report",
   "help_commands",
   "refuse_delete",
@@ -457,6 +540,7 @@ const MEMBER_ALLOWED_INTENTS = new Set([
 
 const MEMBER_ALLOWED_NAV_TARGETS = new Set([
   "my_track",
+  "my_circle",
   "my_time",
   "my_reports",
   "my_dashboard",
@@ -470,11 +554,11 @@ function buildHelpReply(role: ResolvedAuthUser["role"]): string {
   if (role === "member") {
     return (
       "আপনি বলতে পারেন:\n" +
-      "• “আজ ফজরের জামাতে গিয়েছি” বা “কুরআন তিলাওয়াত করেছি”\n" +
-      "• “আজকের রিপোর্ট জমা দাও” বা “আজ বাদ দাও”\n" +
-      "• “নোটে লেখো আজ দারুণ বয়ান শুনেছি”\n" +
-      "• “মনিটরিং চালু করো” / “বন্ধ করো”\n" +
-      "• “আমার টাইম পেজে যাও” বা “এই সপ্তাহের সারসংক্ষেপ দেখাও”"
+      "• আমার আমল: “আজ ফজরের জামাতে গিয়েছি”, “আজকের রিপোর্ট জমা দাও”\n" +
+      "• আমার তত্ত্বাবধানে: “নতুন সদস্য যোগ করো, নাম রাকিব, এলাকা রামপুর”\n" +
+      "• তত্ত্বাবধানের আমল: “রাকিবের আজ ফজরের জামাত হয়েছে” বা “আজ কার আমল রেকর্ড বাকি?”\n" +
+      "• ফলোআপ ও নোট: “রাকিবকে কাল ফোন করতে হবে”, “নোটে লেখো ...”\n" +
+      "• পেজ ও থিম: “আমার তত্ত্বাবধানে যাও”, “আমার টাইম পেজে যাও”"
     );
   }
   return (
@@ -542,6 +626,10 @@ function deterministicIntentFallback(text: string): {
       ? "forest"
       : "toggle";
     return { intent: "set_theme", args: { theme }, confidence: 0.92 };
+  }
+
+  if (/আজ\s*কার\s*আমল\s*রেকর্ড\s*বাকি|কার\s*আমল\s*রেকর্ড\s*বাকি|আমল\s*বাকি\s*আছে/i.test(raw)) {
+    return { intent: "circle_query_pending", args: {}, confidence: 0.93 };
   }
 
   if (/আজ কার খোঁজ|কার খোঁজ নে|কেয়ার রাডার|care radar|কার ফলো-আপ জরুরি|ফলো-আপ বাকি/i.test(raw)) {
@@ -619,6 +707,29 @@ function deterministicIntentFallback(text: string): {
     };
   }
 
+  // Third-person Salah / Circle Amal vs First-person Personal Track
+  const hasThirdPersonSubject = /[^\s]+(?:ের|র|কে)\s+/.test(raw) && !/^(?:আমি|আমার)\b/.test(raw);
+  const hasAmalCue = /ফজর|যোহর|জোহর|আসর|মাগরিব|ইশা|এশা|নামাজ|সালাত|কুরআন|তিলাওয়াত|যিকর|জিকির|তাহাজ্জুদ|হাদিস|মুহাজারা|পাঠচক্র|দাওয়াহ|জামাত|আমল/i.test(raw);
+  if (hasThirdPersonSubject && hasAmalCue && /হয়েছে|পড়েছে|পড়েনি|করেনি|করেছে|গিয়েছে|দেয়নি/.test(raw)) {
+    const memberGuess = raw
+      .replace(/(?:আজ|গতকাল|ফজরের|ফজর|যোহর|জোহর|আসর|মাগরিব|ইশা|এশা|জামাতে|জামাত|নামাজ|সালাত|কুরআন|তিলাওয়াত|যিকর|জিকির|তাহাজ্জুদ|হাদিস|মুহাজারা|পাঠচক্র|দাওয়াহ|পড়েছে|পড়েনি|করেছে|করেনি|হয়েছে|হয়নি|গিয়েছে|দেয়নি|আদায়|আমল|ভাইয়ের|ভাই)/gi, " ")
+      .replace(/(?:ের|র)\b/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (memberGuess.length >= 2) {
+      return {
+        intent: "circle_log_amal",
+        args: {
+          memberQuery: memberGuess.split(/\s+/)[0] || memberGuess,
+          dateExpression: /গতকাল/i.test(raw) ? "গতকাল" : "আজ",
+          itemHints: [raw],
+          note: raw,
+        },
+        confidence: 0.85,
+      };
+    }
+  }
+
   // Third-person Salah / Activity vs First-person Personal Track
   const hasSalahWord = /ফজর|যোহর|জোহর|আসর|মাগরিব|ইশা|এশা|নামাজ|সালাত/i.test(raw);
   const isThirdPersonSalah = /পড়েছে|পড়ছে|আদায় করেছে|হয়েছে|গিয়েছে/.test(raw) && !/^আমি\b/.test(raw);
@@ -672,6 +783,7 @@ function deterministicIntentFallback(text: string): {
 
   // Navigation patterns
   if (/যাও|খোলো|খুলে|দেখাও|ওপেন|open|go to|পেজ|ড্যাশবোর্ড|লঞ্চার|সেটিংস|তালিকা|রিপোর্ট/i.test(raw)) {
+    if (/আমার\s*তত্ত্বাবধানে|তত্ত্বাবধানে|my\s*circle/i.test(raw)) return { intent: "navigate_page", args: { target: "my_circle" }, confidence: 0.92 };
     if (/প্রাইভেসি|গোপনীয়তা|শেয়ারিং|my settings/i.test(raw)) return { intent: "navigate_page", args: { target: "my_settings" }, confidence: 0.9 };
     if (/সেটিংস|settings/i.test(raw)) return { intent: "navigate_page", args: { target: "settings" }, confidence: 0.9 };
     if (/সাহায্য|হেল্প|help/i.test(raw)) return { intent: "navigate_page", args: { target: "help" }, confidence: 0.9 };
@@ -701,15 +813,16 @@ function deterministicIntentFallback(text: string): {
   }
 
   // Member add
-  if (/নতুন\s*(?:সদস্য|ভাই|মেম্বার|ব্রাদার)\s*(?:যোগ|অ্যাড|যুক্ত)/i.test(raw)) {
+  if (/নতুন\s*(?:সদস্য|ভাই|মেম্বার|ব্রাদার|পরিচিতজন)\s*(?:যোগ|অ্যাড|যুক্ত)/i.test(raw)) {
     const phoneMatch = convertBengaliDigits(raw).match(/01\d{9}/);
-    const areaMatch = raw.match(/এলাকা\s+([^\s,।]+)/);
+    const areaMatch = raw.match(/এলাকা[:ঃ\s]+([^\s,।]+)/);
     const cleaned = raw
-      .replace(/নতুন\s*(?:সদস্য|ভাই|মেম্বার|ব্রাদার)\s*(?:যোগ|অ্যাড|যুক্ত)\s*(?:করো|করুন)?/i, "")
-      .replace(/এলাকা\s+[^\s,।]+/g, "")
-      .replace(/ফোন\s*[০-৯0-9-]+/g, "")
+      .replace(/নতুন\s*(?:সদস্য|ভাই|মেম্বার|ব্রাদার|পরিচিতজন)\s*(?:যোগ|অ্যাড|যুক্ত)\s*(?:করো|করুন)?/i, "")
+      .replace(/এলাকা[:ঃ\s]+[^\s,।]+/g, "")
+      .replace(/ফোন[:ঃ\s]*[০-৯0-9-]+/g, "")
       .replace(/[০-৯0-9]{6,}/g, "")
       .replace(/নাম[:ঃ\s]*/g, "")
+      .replace(/^[\s,।]+|[\s,।]+$/g, "")
       .trim();
     return {
       intent: "add_member",
@@ -723,18 +836,20 @@ function deterministicIntentFallback(text: string): {
   }
 
   // Follow-up
-  if (/ফলো-আপ|ফলোআপ|follow[\s-]*up|কথা বল|যোগাযোগ রাখ/i.test(raw)) {
+  if (/ফলো-আপ|ফলোআপ|follow[\s-]*up|কথা বল|যোগাযোগ রাখ|ফোন করতে|কল করতে|যোগাযোগ করতে|দেখা করতে/i.test(raw)) {
     const cleaned = raw
-      .replace(/ফলো-আপ|ফলোআপ|যোগ করো|রাখো|আগামীকাল|আগামী|আজ|শুক্রবার|শনিবার|রবিবার|সোমবার|মঙ্গলবার|বুধবার|বৃহস্পতিবার/gi, " ")
+      .replace(/ফলো-আপ|ফলোআপ|যোগ করো|রাখো|ফোন করতে হবে|ফোন করতে|কল করতে হবে|যোগাযোগ করতে হবে|আগামীকাল|আগামী|আজ|কালকে|কাল|শুক্রবার|শনিবার|রবিবার|সোমবার|মঙ্গলবার|বুধবার|বৃহস্পতিবার/gi, " ")
+      .replace(/([^\s]+?)কে\b/g, "$1")
+      .replace(/\s+/g, " ")
       .trim();
     return {
       intent: "add_followup",
       args: {
-        memberQuery: cleaned.split(/\s+/).slice(0, 3).join(" ") || raw,
+        memberQuery: cleaned.split(/\s+/).slice(0, 2).join(" ") || raw,
         dateExpression: raw,
         nextAction: raw,
       },
-      confidence: 0.78,
+      confidence: 0.82,
     };
   }
 
@@ -931,9 +1046,20 @@ export async function processVoiceCommand(params: {
     };
   }
 
+  // Seamlessly route member-role generic intents to My Circle intents
+  if (params.user.role === "member") {
+    if (intent === "add_member") intent = "circle_add_person";
+    else if (intent === "add_followup") intent = "circle_add_followup";
+    else if (intent === "log_member_salah_or_activity" || intent === "log_salah_or_activity") {
+      intent = "circle_log_amal";
+    } else if (intent === "care_radar_query") {
+      intent = "circle_query_pending";
+    }
+  }
+
   // Role scope guard
   if (params.user.role === "member" && !MEMBER_ALLOWED_INTENTS.has(intent)) {
-    const reply = "সদস্য অ্যাকাউন্ট থেকে শুধুমাত্র আপনার নিজের My Dawah Track, সময়, রিপোর্ট এবং সেটিংস কমান্ড চালানো যাবে।";
+    const reply = "সদস্য অ্যাকাউন্ট থেকে শুধুমাত্র আপনার নিজের আমল, আমার তত্ত্বাবধানে, সময়, রিপোর্ট এবং সেটিংস কমান্ড চালানো যাবে।";
     const latencyMs = Date.now() - startedAt;
     const logId = await writeVoiceLog({
       user: params.user,
@@ -2189,6 +2315,399 @@ export async function processVoiceCommand(params: {
         latencyMs,
       };
     }
+
+    // 17. MY CIRCLE — QUERY PENDING AMAL TODAY (READ-ONLY)
+    if (intent === "circle_query_pending") {
+      const accessible = (await getAccessibleContacts(params.user)).filter(
+        (c) => !c.removedBySupervisorAt && c.id !== params.user.contactId
+      );
+      const todayStr = getDhakaDateStr(0);
+      const supIds = accessible.map((c) => c.id);
+      const todayRecs =
+        supIds.length > 0
+          ? await db
+              .select()
+              .from(contactAmalRecords)
+              .where(
+                and(
+                  inArray(contactAmalRecords.contactId, supIds),
+                  eq(contactAmalRecords.recordDate, todayStr)
+                )
+              )
+          : [];
+      const recordedIds = new Set(todayRecs.map((r) => r.contactId));
+      const pendingPeople = accessible.filter((c) => !recordedIds.has(c.id));
+
+      const reply =
+        accessible.length === 0
+          ? "আপনার তত্ত্বাবধানে এখনো কোনো সদস্য যোগ করা হয়নি।"
+          : pendingPeople.length === 0
+          ? "আলহামদুলিল্লাহ, আজ আপনার তত্ত্বাবধানের সবার আমল রেকর্ড সম্পন্ন হয়েছে।"
+          : `আজ ${pendingPeople.length} জনের আমল রেকর্ড বাকি আছে: ${pendingPeople
+              .slice(0, 5)
+              .map((p) => p.name)
+              .join(", ")}।`;
+
+      const latencyMs = Date.now() - startedAt;
+      const logId = await writeVoiceLog({
+        user: params.user,
+        transcript,
+        intent,
+        entities: { pendingCount: pendingPeople.length },
+        confidence,
+        status: "executed",
+        latencyMs,
+      });
+      return {
+        logId,
+        transcript,
+        intent,
+        entities: { pendingCount: pendingPeople.length },
+        confidence,
+        status: "executed",
+        needsConfirmation: false,
+        spokenReply: reply,
+        clientAction: { type: "navigate", route: "/my-circle" },
+        data: { pendingPeople: pendingPeople.map((p) => ({ id: p.id, name: p.name, area: p.area })) },
+        latencyMs,
+      };
+    }
+
+    // 18. MY CIRCLE — ADD PERSON (WRITE -> pending_confirm)
+    if (intent === "circle_add_person") {
+      const valid = circleAddPersonSchema.safeParse(args);
+      if (!valid.success) {
+        const latencyMs = Date.now() - startedAt;
+        const logId = await writeVoiceLog({
+          user: params.user,
+          transcript,
+          intent,
+          entities: args,
+          confidence: 0.4,
+          status: "error",
+          latencyMs,
+        });
+        return {
+          logId,
+          transcript,
+          intent,
+          entities: args,
+          confidence: 0.4,
+          status: "error",
+          needsConfirmation: false,
+          spokenReply: "নতুন সদস্যের নাম স্পষ্ট বোঝা যায়নি। অনুগ্রহ করে নামটি আবার বলুন।",
+          latencyMs,
+        };
+      }
+
+      const flags = await getPortalFeatureFlags();
+      if (!canMemberAddPeople(params.user, flags)) {
+        const latencyMs = Date.now() - startedAt;
+        const logId = await writeVoiceLog({
+          user: params.user,
+          transcript,
+          intent,
+          entities: {},
+          confidence,
+          status: "refused",
+          latencyMs,
+        });
+        return {
+          logId,
+          transcript,
+          intent,
+          entities: {},
+          confidence,
+          status: "refused",
+          needsConfirmation: false,
+          spokenReply: "আপনার অ্যাকাউন্টের জন্য নতুন সদস্য যোগ করার অনুমতি বর্তমানে বন্ধ আছে।",
+          latencyMs,
+        };
+      }
+
+      const cleanName = sanitizePlainText(valid.data.name, 120);
+      const cleanPhone = valid.data.phone ? sanitizePlainText(convertBengaliDigits(valid.data.phone), 30) : null;
+      const cleanArea = valid.data.area ? sanitizePlainText(valid.data.area, 120) : null;
+      const cleanRel = valid.data.relationshipLabel ? sanitizePlainText(valid.data.relationshipLabel, 80) : null;
+      const entities = { name: cleanName, phone: cleanPhone, area: cleanArea, relationshipLabel: cleanRel };
+      const preview = `আমার তত্ত্বাবধানে নতুন সদস্য যোগ: ${cleanName}${cleanArea ? `, এলাকা: ${cleanArea}` : ""}${cleanPhone ? `, ফোন: ${cleanPhone}` : ""}`;
+
+      const latencyMs = Date.now() - startedAt;
+      const logId = await writeVoiceLog({
+        user: params.user,
+        transcript,
+        intent,
+        entities,
+        confidence,
+        status: "pending_confirm",
+        latencyMs,
+      });
+      return {
+        logId,
+        transcript,
+        intent,
+        entities,
+        confidence,
+        status: "pending_confirm",
+        needsConfirmation: true,
+        actionPreview: preview,
+        spokenReply: `${preview}। যোগ করতে নিশ্চিত করুন (অ্যাডমিন এই তথ্য দেখতে পাবেন)।`,
+        latencyMs,
+      };
+    }
+
+    // 19. MY CIRCLE — LOG AMAL (WRITE -> pending_confirm)
+    if (intent === "circle_log_amal") {
+      const valid = circleLogAmalSchema.safeParse(args);
+      const memberQuery = valid.success ? valid.data.memberQuery : transcript;
+      const accessible = (await getAccessibleContacts(params.user)).filter(
+        (c) => !c.removedBySupervisorAt && c.id !== params.user.contactId
+      );
+      const chosen = params.resolvedContactId
+        ? accessible.find((c) => c.id === params.resolvedContactId)
+        : null;
+      const match = chosen
+        ? {
+            best: {
+              id: chosen.id,
+              name: chosen.name,
+              area: chosen.area,
+              phone: chosen.phone,
+              currentStage: chosen.currentStage,
+              score: 1,
+              matchReason: "নির্বাচিত",
+            },
+            candidates: [],
+            isAmbiguous: false,
+          }
+        : resolveMemberMatches(memberQuery, accessible);
+
+      if (!match.best) {
+        const status = match.candidates.length > 0 ? "ambiguous" : "error";
+        const latencyMs = Date.now() - startedAt;
+        const logId = await writeVoiceLog({
+          user: params.user,
+          transcript,
+          intent,
+          entities: { memberQuery },
+          confidence: match.candidates[0]?.score || 0.4,
+          status,
+          latencyMs,
+        });
+        return {
+          logId,
+          transcript,
+          intent,
+          entities: { memberQuery },
+          confidence: match.candidates[0]?.score || 0.4,
+          status,
+          needsConfirmation: false,
+          spokenReply:
+            match.candidates.length > 0
+              ? "আপনার তত্ত্বাবধানের কোন সদস্যের আমল রেকর্ড করবেন?"
+              : `আপনার তত্ত্বাবধানে “${memberQuery}” নামে কোনো সদস্য পাওয়া যায়নি।`,
+          candidates: match.candidates,
+          latencyMs,
+        };
+      }
+
+      const dateStr =
+        resolveDhakaDateExpression((valid.success && valid.data.dateExpression) || transcript) ||
+        getDhakaDateStr(0);
+
+      const allItems = await db
+        .select()
+        .from(trackerItems)
+        .where(eq(trackerItems.isActive, true))
+        .orderBy(asc(trackerItems.displayOrder));
+      const circleItems = allItems.filter((it) => (it.audience || "both") !== "self");
+
+      const hintText = `${(valid.success ? valid.data.itemHints : []).join(" ")} ${transcript}`;
+      const normAll = normalizeBengali(hintText);
+      const matchedEntries: Array<{ key: string; label: string; done: boolean }> = [];
+
+      for (const it of circleItems) {
+        const normLabel = normalizeBengali(it.banglaLabel);
+        const words = normLabel.split(" ").filter((w) => w.length >= 3);
+        let matched = words.some((w) => normAll.includes(w));
+        if (!matched) {
+          if (it.key === "fajr_jamaah" && /ফজর/.test(normAll)) matched = true;
+          else if (it.key === "salah_5_jamaah" && /পাচ ওযাক্ত|৫ ওযাক্ত|সালাত|নামাজ/.test(normAll)) matched = true;
+          else if (it.key === "quran_tilawat" && /কুরআন|তিলাওযাত/.test(normAll)) matched = true;
+          else if (it.key === "masnoon_dua_dhikr" && /জিকির|যিকর|দুআ|দোযা/.test(normAll)) matched = true;
+          else if (it.key === "tahajjud_or_nafl" && /তাহাজ্জুদ|নফল/.test(normAll)) matched = true;
+          else if (it.key === "hadith_or_islamic_book" && /হাদিস|বই|অধ্যযন/.test(normAll)) matched = true;
+          else if (it.key === "attended_study_circle" && /মুহাজারা|পাঠচক্র|বযান/.test(normAll)) matched = true;
+          else if (it.key === "dawah_invitation" && /দাওযাত|দাওযাহ/.test(normAll)) matched = true;
+        }
+        if (matched) {
+          // Check negation near the keyword
+          let done = true;
+          const clauses = hintText.split(/[,।]|এবং|আর|কিন্তু/);
+          for (const cl of clauses) {
+            const clNorm = normalizeBengali(cl);
+            const clHit =
+              words.some((w) => clNorm.includes(w)) ||
+              (it.key === "fajr_jamaah" && /ফজর/.test(clNorm)) ||
+              (it.key === "quran_tilawat" && /কুরআন|তিলাওযাত/.test(clNorm));
+            if (clHit && /পড়েনি|করেনি|হয়নি|যায়নি|দেয়নি|না/.test(cl)) {
+              done = false;
+            }
+          }
+          matchedEntries.push({ key: it.key, label: it.banglaLabel, done });
+        }
+      }
+
+      if (matchedEntries.length === 0) {
+        const latencyMs = Date.now() - startedAt;
+        const logId = await writeVoiceLog({
+          user: params.user,
+          transcript,
+          intent,
+          entities: { contactId: match.best.id },
+          confidence: 0.45,
+          status: "error",
+          latencyMs,
+        });
+        return {
+          logId,
+          transcript,
+          intent,
+          entities: { contactId: match.best.id },
+          confidence: 0.45,
+          status: "error",
+          needsConfirmation: false,
+          spokenReply: `${match.best.name}-এর কোন আমল আইটেম রেকর্ড করবেন (যেমন: ফজরের জামাত, কুরআন তিলাওয়াত) তা স্পষ্ট বলুন।`,
+          latencyMs,
+        };
+      }
+
+      const entities = {
+        contactId: match.best.id,
+        contactName: match.best.name,
+        recordDate: dateStr,
+        items: matchedEntries.map((e) => ({ key: e.key, done: e.done })),
+        labels: matchedEntries.map((e) => `${e.label}: ${e.done ? "হয়েছে" : "হয়নি"}`),
+        note: (valid.success && valid.data.note) || transcript,
+      };
+      const preview = `${match.best.name} (${formatDhakaDisplayDateBn(dateStr)}): ${entities.labels.join(", ")}`;
+
+      const latencyMs = Date.now() - startedAt;
+      const logId = await writeVoiceLog({
+        user: params.user,
+        transcript,
+        intent,
+        entities,
+        confidence: Math.min(confidence, match.best.score),
+        status: "pending_confirm",
+        latencyMs,
+      });
+      return {
+        logId,
+        transcript,
+        intent,
+        entities,
+        confidence: Math.min(confidence, match.best.score),
+        status: "pending_confirm",
+        needsConfirmation: true,
+        actionPreview: preview,
+        spokenReply: `${preview}। সংরক্ষণ করতে নিশ্চিত করুন।`,
+        latencyMs,
+      };
+    }
+
+    // 20. MY CIRCLE — ADD FOLLOWUP (WRITE -> pending_confirm)
+    if (intent === "circle_add_followup") {
+      const valid = circleAddFollowupSchema.safeParse(args);
+      const memberQuery = valid.success ? valid.data.memberQuery : transcript;
+      const accessible = (await getAccessibleContacts(params.user)).filter(
+        (c) => !c.removedBySupervisorAt && c.id !== params.user.contactId
+      );
+      const chosen = params.resolvedContactId
+        ? accessible.find((c) => c.id === params.resolvedContactId)
+        : null;
+      const match = chosen
+        ? {
+            best: {
+              id: chosen.id,
+              name: chosen.name,
+              area: chosen.area,
+              phone: chosen.phone,
+              currentStage: chosen.currentStage,
+              score: 1,
+              matchReason: "নির্বাচিত",
+            },
+            candidates: [],
+            isAmbiguous: false,
+          }
+        : resolveMemberMatches(memberQuery, accessible);
+
+      if (!match.best) {
+        const status = match.candidates.length > 0 ? "ambiguous" : "error";
+        const latencyMs = Date.now() - startedAt;
+        const logId = await writeVoiceLog({
+          user: params.user,
+          transcript,
+          intent,
+          entities: { memberQuery },
+          confidence: match.candidates[0]?.score || 0.4,
+          status,
+          latencyMs,
+        });
+        return {
+          logId,
+          transcript,
+          intent,
+          entities: { memberQuery },
+          confidence: match.candidates[0]?.score || 0.4,
+          status,
+          needsConfirmation: false,
+          spokenReply:
+            match.candidates.length > 0
+              ? "কোন সদস্যের জন্য ফলোআপ যোগ করবেন?"
+              : `আপনার তত্ত্বাবধানে “${memberQuery}” নামে কোনো সদস্য পাওয়া যায়নি।`,
+          candidates: match.candidates,
+          latencyMs,
+        };
+      }
+
+      const todayStr = getDhakaDateStr(0);
+      const nextDate =
+        resolveDhakaDateExpression((valid.success && valid.data.dateExpression) || transcript) ||
+        getDhakaDateStr(1);
+
+      const entities = {
+        contactId: match.best.id,
+        contactName: match.best.name,
+        date: todayStr,
+        nextActionDate: nextDate,
+        topic: (valid.success && valid.data.topic) || "ফোন/সাক্ষাৎ ফলোআপ",
+        nextAction: (valid.success && valid.data.nextAction) || transcript,
+      };
+      const preview = `${match.best.name}-এর ফলোআপ (${formatDhakaDisplayDateBn(nextDate)}): ${entities.nextAction}`;
+      const latencyMs = Date.now() - startedAt;
+      const logId = await writeVoiceLog({
+        user: params.user,
+        transcript,
+        intent,
+        entities,
+        confidence: Math.min(confidence, match.best.score),
+        status: "pending_confirm",
+        latencyMs,
+      });
+      return {
+        logId,
+        transcript,
+        intent,
+        entities,
+        confidence: Math.min(confidence, match.best.score),
+        status: "pending_confirm",
+        needsConfirmation: true,
+        actionPreview: preview,
+        spokenReply: `${preview}। যোগ করতে নিশ্চিত করুন।`,
+        latencyMs,
+      };
+    }
   } catch (err: any) {
     const latencyMs = Date.now() - startedAt;
     const logId = await writeVoiceLog({
@@ -2543,6 +3062,184 @@ export async function confirmVoiceCommand(params: {
     });
     undoPayload = { type: "restore_monitoring", prevMonitoring };
     spokenReply = enabled ? "মনিটরিং শেয়ারিং চালু করা হয়েছে।" : "মনিটরিং শেয়ারিং বন্ধ করা হয়েছে।";
+  } else if (log.intent === "circle_add_person") {
+    const flags = await getPortalFeatureFlags();
+    if (!canMemberAddPeople(params.user, flags)) {
+      throw new Error("নতুন সদস্য যোগ করার অনুমতি বর্তমানে বন্ধ আছে।");
+    }
+    const maxLimit =
+      typeof params.user.permissions?.maxPeopleLimit === "number" &&
+      params.user.permissions.maxPeopleLimit >= 1
+        ? Math.round(params.user.permissions.maxPeopleLimit)
+        : flags.maxPeoplePerMember || 50;
+    const myAssigns = await db
+      .select()
+      .from(memberAssignments)
+      .where(eq(memberAssignments.responsibleAccountId, params.user.userId));
+    const assignedIds = Array.from(new Set(myAssigns.map((a) => a.contactId)));
+    if (assignedIds.length > 0 && params.user.role !== "admin") {
+      const existingRows = await db
+        .select({ id: contacts.id, removedBySupervisorAt: contacts.removedBySupervisorAt })
+        .from(contacts)
+        .where(inArray(contacts.id, assignedIds));
+      const activeCount = existingRows.filter(
+        (r) => !r.removedBySupervisorAt && r.id !== params.user.contactId
+      ).length;
+      if (activeCount >= maxLimit) {
+        throw new Error(`সর্বোচ্চ ${maxLimit} জন সদস্যের সীমা পূর্ণ হয়েছে।`);
+      }
+    }
+
+    const todayStr = getDhakaDateStr(0);
+    const cleanName = sanitizePlainText(entities.name, 120);
+    const cleanPhone = entities.phone ? sanitizePlainText(entities.phone, 30) : null;
+    const phoneNormalized = normalizeBdPhone(cleanPhone);
+    const cleanArea = entities.area ? sanitizePlainText(entities.area, 120) : null;
+    const cleanRel = entities.relationshipLabel ? sanitizePlainText(entities.relationshipLabel, 80) : null;
+    const reviewStatus = flags.requireApprovalForMemberAdded && params.user.role !== "admin" ? "pending" : "approved";
+    const allExisting = await db.select().from(contacts);
+
+    const inserted = await db
+      .insert(contacts)
+      .values({
+        name: cleanName,
+        phone: cleanPhone || null,
+        phoneNormalized,
+        area: cleanArea || null,
+        relationshipLabel: cleanRel || null,
+        firstContactDate: todayStr,
+        currentStage: 1,
+        growthScore: 0,
+        weeklyChange: 0,
+        monthlyChange: 0,
+        priorityLevel: "stable",
+        categoryTags: [],
+        createdByAccountId: params.user.userId,
+        addedVia: params.user.role === "admin" ? "admin" : "member",
+        reviewStatus,
+        consentNote: `ভয়েস কমান্ডের মাধ্যমে ${params.user.username} যোগ করেছেন (${todayStr})।`,
+      })
+      .returning();
+
+    const created = inserted[0];
+    await db
+      .insert(memberAssignments)
+      .values({
+        responsibleAccountId: params.user.userId,
+        contactId: created.id,
+        relation: "supervisor",
+        isPrimary: true,
+        source: "self_added",
+      })
+      .onConflictDoNothing();
+
+    const dupMatches = allExisting.filter((c) => {
+      if (c.id === params.user.contactId) return false;
+      if (phoneNormalized && c.phoneNormalized && c.phoneNormalized === phoneNormalized) return true;
+      return isLikelySamePersonName(cleanName, c.name);
+    });
+    for (const m of dupMatches.slice(0, 2)) {
+      await db.insert(personDuplicateFlags).values({
+        newContactId: created.id,
+        existingContactId: m.id,
+        requestedByAccountId: params.user.userId,
+        status: "open",
+      });
+    }
+
+    await db.insert(circleAuditLog).values({
+      accountId: params.user.userId,
+      action: "add",
+      contactId: created.id,
+      meta: { via: "voice_command", duplicateFlagged: dupMatches.length > 0 },
+    });
+
+    undoPayload = { type: "rollback_added_contact", contactId: created.id };
+    recomputeCareForContact(created.id, { allowAiRefinement: false }).catch(() => {});
+    spokenReply = `${created.name}-কে আপনার তত্ত্বাবধানে যোগ করা হয়েছে${dupMatches.length > 0 ? " (সম্ভাব্য ডুপ্লিকেট অ্যাডমিনকে জানানো হয়েছে)" : ""}।`;
+    clientAction = { type: "navigate", route: `/my-circle/${created.id}` };
+  } else if (log.intent === "circle_log_amal") {
+    const cRows = await db.select().from(contacts).where(eq(contacts.id, entities.contactId));
+    if (cRows.length === 0 || !canAccessContact(params.user, cRows[0])) {
+      throw new Error("অনুমতি নেই।");
+    }
+    const recordDate = entities.recordDate || getDhakaDateStr(0);
+    const itemsList: Array<{ key: string; done: boolean }> = Array.isArray(entities.items) ? entities.items : [];
+    const existing = await db
+      .select()
+      .from(contactAmalRecords)
+      .where(
+        and(
+          eq(contactAmalRecords.contactId, entities.contactId),
+          eq(contactAmalRecords.recordDate, recordDate),
+          eq(contactAmalRecords.recordedByAccountId, params.user.userId)
+        )
+      );
+
+    if (existing.length > 0) {
+      const prevItems = existing[0].items || [];
+      const mergedMap = new Map<string, boolean>(prevItems.map((i) => [i.key, Boolean(i.done)]));
+      for (const it of itemsList) mergedMap.set(it.key, Boolean(it.done));
+      const merged = Array.from(mergedMap.entries()).map(([key, done]) => ({ key, done }));
+      await db
+        .update(contactAmalRecords)
+        .set({
+          items: merged,
+          note: entities.note ? sanitizePlainText(entities.note, 1000) : existing[0].note,
+          source: "voice",
+          updatedAt: new Date(),
+        })
+        .where(eq(contactAmalRecords.id, existing[0].id));
+      undoPayload = { type: "restore_circle_amal", recordId: existing[0].id, prevItems };
+    } else {
+      const inserted = await db
+        .insert(contactAmalRecords)
+        .values({
+          contactId: entities.contactId,
+          recordedByAccountId: params.user.userId,
+          recordDate,
+          items: itemsList,
+          note: entities.note ? sanitizePlainText(entities.note, 1000) : null,
+          source: "voice",
+        })
+        .returning();
+      undoPayload = { type: "delete_circle_amal", recordId: inserted[0].id };
+    }
+
+    await db.insert(circleAuditLog).values({
+      accountId: params.user.userId,
+      action: "amal_record",
+      contactId: entities.contactId,
+      meta: { recordDate, via: "voice_command" },
+    });
+    recomputeCareForContact(entities.contactId, { allowAiRefinement: false }).catch(() => {});
+    spokenReply = `${cRows[0].name}-এর আমল রেকর্ড সংরক্ষণ করা হয়েছে।`;
+  } else if (log.intent === "circle_add_followup") {
+    const cRows = await db.select().from(contacts).where(eq(contacts.id, entities.contactId));
+    if (cRows.length === 0 || !canAccessContact(params.user, cRows[0])) {
+      throw new Error("অনুমতি নেই।");
+    }
+    const inserted = await db
+      .insert(followUps)
+      .values({
+        contactId: entities.contactId,
+        date: entities.date || getDhakaDateStr(0),
+        topic: sanitizePlainText(entities.topic || "ফলোআপ", 500),
+        nextAction: sanitizePlainText(entities.nextAction || "", 300),
+        nextActionDate: entities.nextActionDate || null,
+        assignedTo: params.user.username,
+        isCompleted: false,
+      })
+      .returning();
+    await db.insert(circleAuditLog).values({
+      accountId: params.user.userId,
+      action: "edit",
+      contactId: entities.contactId,
+      meta: { followupId: inserted[0].id, via: "voice_command" },
+    });
+    undoPayload = { type: "delete_followup_created", followUpId: inserted[0].id, contactId: entities.contactId };
+    recomputeCareForContact(entities.contactId, { allowAiRefinement: false }).catch(() => {});
+    spokenReply = `${cRows[0].name}-এর ফলোআপ রিমাইন্ডার যুক্ত হয়েছে।`;
   }
 
   await db
@@ -2596,7 +3293,16 @@ export async function undoVoiceCommand(params: {
       theme: prev === "ivory" || prev === "orchid" || prev === "auto" ? prev : "forest",
     };
   } else if (u.type === "rollback_added_contact") {
+    await db.delete(memberAssignments).where(eq(memberAssignments.contactId, u.contactId));
+    await db.delete(personDuplicateFlags).where(eq(personDuplicateFlags.newContactId, u.contactId));
     await db.delete(contacts).where(eq(contacts.id, u.contactId));
+  } else if (u.type === "restore_circle_amal") {
+    await db
+      .update(contactAmalRecords)
+      .set({ items: u.prevItems || [], updatedAt: new Date() })
+      .where(eq(contactAmalRecords.id, u.recordId));
+  } else if (u.type === "delete_circle_amal") {
+    await db.delete(contactAmalRecords).where(eq(contactAmalRecords.id, u.recordId));
   } else if (u.type === "restore_contact_stage_tags") {
     await db
       .update(contacts)

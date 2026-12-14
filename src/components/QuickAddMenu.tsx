@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import {
-  Plus, ChevronDown, Users, CalendarPlus, CalendarHeart, Mic, Tags, ShieldCheck,
+  Plus, ChevronDown, Users, UserPlus, CalendarPlus, CalendarHeart, Mic, Tags, ShieldCheck,
   CheckSquare, Clock, Compass, X, Loader2, Home, HelpCircle, Sparkles, Lock, User, BarChart3, Eye, Activity, Settings, LayoutDashboard
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -33,6 +33,7 @@ export function renderMenuIcon(name: MenuIconName, className = 'w-4 h-4') {
     case 'settings': return <Settings className={className} />;
     case 'help': return <HelpCircle className={className} />;
     case 'my_track': return <CheckSquare className={className} />;
+    case 'my_circle': return <UserPlus className={className} />;
     case 'my_dawah': return <Compass className={className} />;
     case 'my_time': return <Clock className={className} />;
     case 'my_reports': return <BarChart3 className={className} />;

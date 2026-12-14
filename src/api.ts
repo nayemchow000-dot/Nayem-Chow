@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { Router } from 'express';
 import multer from 'multer';
 import { db, ensureAiTables } from './db/db';
-import { contacts, followUps, observations, salahRecords, activityRecords, generalActivities, customCategories, brandingSettings, memberAccounts, aiVoiceEntries, memberAiInsights, voiceCommandLogs } from './db/schema';
+import { contacts, followUps, observations, salahRecords, activityRecords, generalActivities, customCategories, brandingSettings, memberAccounts, aiVoiceEntries, memberAiInsights, voiceCommandLogs, memberAssignments, personDuplicateFlags, contactAmalRecords, circleAuditLog } from './db/schema';
 import { eq, and, desc, inArray, or } from 'drizzle-orm';
 import { hashPassword, verifyPassword, generateToken, parseToken, TokenPayload } from './lib/auth';
 import { STAGES, UserRole } from './types';
@@ -16,11 +16,15 @@ import {
   canCareForContact,
   canUseVoiceForContact,
   canDeleteContact,
+  canMemberAddPeople,
   getConsentedSelfReportForAdmin,
   getPortalFeatureFlags,
 } from './lib/accessControl';
 import { portalRouter } from './lib/portalRoutes';
+import { circleRouter } from './lib/circleRoutes';
 import { recomputeCareForContact } from './lib/careRadar';
+import { normalizeBdPhone, sanitizePlainText, isLikelySamePersonName } from './lib/circleUtils';
+import { getDhakaDateStr, toBanglaDigits } from './lib/dhakaTime';
 import {
   loginLimiter,
   registerLimiter,
@@ -49,6 +53,7 @@ ensureAiTables()
 apiRouter.use('/ai', aiLimiter);
 apiRouter.use('/voice', voiceLimiter);
 apiRouter.use('/', portalRouter);
+apiRouter.use('/', circleRouter);
 
 apiRouter.get('/health', (req, res) => {
   res.json({ status: 'ok' });
@@ -147,13 +152,90 @@ apiRouter.get('/contacts', async (req, res) => {
       return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
     }
 
-    const allContacts = await db.select().from(contacts).orderBy(desc(contacts.updatedAt));
-    if (authUser.role === 'admin') {
-      return res.json(allContacts);
+    const [allContacts, allAccounts, allAssigns, openDupFlags] = await Promise.all([
+      db.select().from(contacts).orderBy(desc(contacts.updatedAt)),
+      db.select({ id: memberAccounts.id, username: memberAccounts.username, contactId: memberAccounts.contactId }).from(memberAccounts),
+      db.select().from(memberAssignments),
+      authUser.role === 'admin'
+        ? db.select().from(personDuplicateFlags).where(eq(personDuplicateFlags.status, 'open'))
+        : Promise.resolve([]),
+    ]);
+
+    const cNameMap = new Map(allContacts.map((c) => [c.id, c.name]));
+    const accNameMap = new Map<string, string>();
+    for (const a of allAccounts) {
+      const display = (a.contactId ? cNameMap.get(a.contactId) : null) || a.username;
+      accNameMap.set(a.id, display);
     }
 
-    // Responsible sees assigned members + own/created; regular members only see own + self-created
-    const filtered = allContacts.filter((c) => canAccessContact(authUser, c));
+    const assignByContact = new Map<string, Array<{ accountId: string; name: string; isPrimary: boolean; relation: string }>>();
+    for (const asg of allAssigns) {
+      const list = assignByContact.get(asg.contactId) || [];
+      list.push({
+        accountId: asg.responsibleAccountId,
+        name: accNameMap.get(asg.responsibleAccountId) || 'তত্ত্বাবধায়ক',
+        isPrimary: asg.isPrimary !== false,
+        relation: asg.relation || 'responsible',
+      });
+      assignByContact.set(asg.contactId, list);
+    }
+
+    const dupCountMap = new Map<string, number>();
+    for (const df of openDupFlags) {
+      dupCountMap.set(df.newContactId, (dupCountMap.get(df.newContactId) || 0) + 1);
+      dupCountMap.set(df.existingContactId, (dupCountMap.get(df.existingContactId) || 0) + 1);
+    }
+
+    // Strict RBAC scope first
+    let scoped =
+      authUser.role === 'admin'
+        ? allContacts
+        : allContacts.filter((c) => canAccessContact(authUser, c));
+
+    // Optional query filters (?addedBy=, ?supervisor=, ?review=, ?unassigned=true, ?duplicate=true)
+    const addedByFilter = req.query.addedBy ? String(req.query.addedBy).trim() : '';
+    const supervisorFilter = req.query.supervisor ? String(req.query.supervisor).trim() : '';
+    const reviewFilter = req.query.review ? String(req.query.review).trim() : '';
+    const unassignedOnly = req.query.unassigned === 'true';
+    const duplicateOnly = req.query.duplicate === 'true';
+
+    const enriched = scoped.map((c) => {
+      const assigns = assignByContact.get(c.id) || [];
+      const primary = assigns.find((a) => a.isPrimary) || assigns[0] || null;
+      return {
+        ...c,
+        addedByName: c.createdByAccountId ? (accNameMap.get(c.createdByAccountId) || null) : null,
+        supervisorAccountId: primary?.accountId || null,
+        supervisorName: primary?.name || null,
+        duplicateOpenCount: authUser.role === 'admin' ? (dupCountMap.get(c.id) || 0) : 0,
+      };
+    });
+
+    const filtered = enriched.filter((c) => {
+      if (addedByFilter) {
+        if (addedByFilter === 'member') {
+          if (c.addedVia !== 'member') return false;
+        } else if (c.createdByAccountId !== addedByFilter) {
+          return false;
+        }
+      }
+      if (supervisorFilter) {
+        const assigns = assignByContact.get(c.id) || [];
+        if (!assigns.some((a) => a.accountId === supervisorFilter)) return false;
+      }
+      if (reviewFilter && (c.reviewStatus || 'approved') !== reviewFilter) {
+        return false;
+      }
+      if (unassignedOnly) {
+        const assigns = assignByContact.get(c.id) || [];
+        if (!(c.removedBySupervisorAt && assigns.length === 0)) return false;
+      }
+      if (duplicateOnly && authUser.role === 'admin' && (c.duplicateOpenCount || 0) === 0) {
+        return false;
+      }
+      return true;
+    });
+
     res.json(filtered);
   } catch (error: any) {
     console.error(error);
@@ -169,22 +251,55 @@ apiRouter.post('/contacts', async (req, res) => {
       return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
     }
 
-    const name = String(req.body?.name || '').trim();
+    const flags = await getPortalFeatureFlags();
+    if (authUser.role !== 'admin') {
+      if (!canMemberAddPeople(authUser, flags)) {
+        return res.status(403).json({ error: 'নতুন সদস্য যোগ করার অনুমতি বর্তমানে বন্ধ আছে।' });
+      }
+      const maxLimit =
+        typeof authUser.permissions?.maxPeopleLimit === 'number' &&
+        authUser.permissions.maxPeopleLimit >= 1
+          ? Math.round(authUser.permissions.maxPeopleLimit)
+          : flags.maxPeoplePerMember || 50;
+      const myAssigns = await db
+        .select()
+        .from(memberAssignments)
+        .where(eq(memberAssignments.responsibleAccountId, authUser.userId));
+      const assignedIds = Array.from(new Set(myAssigns.map((a) => a.contactId)));
+      if (assignedIds.length > 0) {
+        const activeRows = await db
+          .select({ id: contacts.id, removedBySupervisorAt: contacts.removedBySupervisorAt })
+          .from(contacts)
+          .where(inArray(contacts.id, assignedIds));
+        const activeCount = activeRows.filter(
+          (r) => !r.removedBySupervisorAt && r.id !== authUser.contactId
+        ).length;
+        if (activeCount >= maxLimit) {
+          return res.status(403).json({
+            error: `আপনি সর্বোচ্চ ${toBanglaDigits(maxLimit)} জন সদস্য যোগ করতে পারবেন।`,
+          });
+        }
+      }
+    }
+
+    const name = sanitizePlainText(req.body?.name, 120);
     if (!name) {
       return res.status(400).json({ error: 'সদস্যের নাম আবশ্যক।' });
     }
 
     const validPriorities = ['growing', 'stable', 'needs_attention', 'high_priority'];
-    const priorityLevel = validPriorities.includes(req.body?.priorityLevel)
-      ? req.body.priorityLevel
-      : 'stable';
+    const priorityLevel =
+      authUser.role !== 'member' && validPriorities.includes(req.body?.priorityLevel)
+        ? req.body.priorityLevel
+        : 'stable';
 
     const rawStage = Number(req.body?.currentStage);
-    const currentStage = Number.isFinite(rawStage)
-      ? Math.min(16, Math.max(1, Math.round(rawStage)))
-      : 1;
+    const currentStage =
+      authUser.role !== 'member' && Number.isFinite(rawStage)
+        ? Math.min(16, Math.max(1, Math.round(rawStage)))
+        : 1;
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = getDhakaDateStr(0);
     const rawDate = req.body?.firstContactDate ? String(req.body.firstContactDate).trim() : '';
     const firstContactDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : today;
 
@@ -194,24 +309,70 @@ apiRouter.post('/contacts', async (req, res) => {
         ? Math.round(Number(rawAge))
         : null;
 
+    const cleanPhone = req.body?.phone ? sanitizePlainText(req.body.phone, 30) : null;
+    const phoneNormalized = normalizeBdPhone(cleanPhone);
+    const cleanArea = req.body?.area ? sanitizePlainText(req.body.area, 120) : null;
+    const cleanRel = req.body?.relationshipLabel
+      ? sanitizePlainText(req.body.relationshipLabel, 80)
+      : null;
+
+    const addedVia = authUser.role === 'admin' ? 'admin' : 'member';
+    const reviewStatus =
+      flags.requireApprovalForMemberAdded && authUser.role !== 'admin' ? 'pending' : 'approved';
+
+    const existingContacts =
+      authUser.role !== 'admin' ? await db.select().from(contacts) : [];
+
     const newContact = await db.insert(contacts).values({
       name,
-      phone: req.body?.phone ? String(req.body.phone).trim() : null,
+      phone: cleanPhone || null,
+      phoneNormalized,
       age,
-      area: req.body?.area ? String(req.body.area).trim() : null,
+      area: cleanArea || null,
+      relationshipLabel: cleanRel || null,
       firstContactDate,
       currentStage,
       growthScore: 0,
       weeklyChange: 0,
       monthlyChange: 0,
       priorityLevel,
-      fajrTarget: Boolean(req.body?.fajrTarget),
-      jummahTarget: Boolean(req.body?.jummahTarget),
-      deeniyatTarget: Boolean(req.body?.deeniyatTarget),
-      tafseerTarget: Boolean(req.body?.tafseerTarget),
+      fajrTarget: authUser.role !== 'member' ? Boolean(req.body?.fajrTarget) : false,
+      jummahTarget: authUser.role !== 'member' ? Boolean(req.body?.jummahTarget) : false,
+      deeniyatTarget: authUser.role !== 'member' ? Boolean(req.body?.deeniyatTarget) : false,
+      tafseerTarget: authUser.role !== 'member' ? Boolean(req.body?.tafseerTarget) : false,
       categoryTags: [],
       createdByAccountId: authUser.role === 'admin' ? null : authUser.userId,
+      addedVia,
+      reviewStatus,
+      consentNote: req.body?.consentNote ? sanitizePlainText(req.body.consentNote, 400) : null,
     }).returning();
+
+    if (authUser.role !== 'admin') {
+      await db
+        .insert(memberAssignments)
+        .values({
+          responsibleAccountId: authUser.userId,
+          contactId: newContact[0].id,
+          relation: authUser.role === 'responsible' ? 'responsible' : 'supervisor',
+          isPrimary: true,
+          source: 'self_added',
+        })
+        .onConflictDoNothing();
+
+      const dupMatches = existingContacts.filter((c) => {
+        if (c.id === authUser.contactId) return false;
+        if (phoneNormalized && c.phoneNormalized && c.phoneNormalized === phoneNormalized) return true;
+        return isLikelySamePersonName(name, c.name);
+      });
+      for (const m of dupMatches.slice(0, 2)) {
+        await db.insert(personDuplicateFlags).values({
+          newContactId: newContact[0].id,
+          existingContactId: m.id,
+          requestedByAccountId: authUser.userId,
+          status: 'open',
+        });
+      }
+    }
 
     recomputeCareForContact(newContact[0].id, { allowAiRefinement: false }).catch(() => {});
     res.json(newContact[0]);
@@ -264,36 +425,60 @@ apiRouter.put('/contacts/:id', async (req, res) => {
       return res.status(403).json({ error: 'অন্য কোনো মেম্বারের তথ্য পরিবর্তনের অনুমতি নেই।' });
     }
 
+    // Members cannot finalize stage, growthScore, priorityLevel, or categoryTags directly
+    if (
+      authUser.role === 'member' &&
+      (req.body.currentStage !== undefined ||
+        req.body.growthScore !== undefined ||
+        req.body.priorityLevel !== undefined ||
+        req.body.categoryTags !== undefined)
+    ) {
+      return res.status(403).json({ error: 'সদস্য অ্যাকাউন্ট থেকে স্টেজ বা ক্যাটাগরি পরিবর্তনের অনুমতি নেই।' });
+    }
+
     const dataToUpdate: Record<string, any> = {};
     if (req.body.name !== undefined) {
-      const cleanName = String(req.body.name).trim();
+      const cleanName = sanitizePlainText(req.body.name, 120);
       if (!cleanName) return res.status(400).json({ error: 'সদস্যের নাম খালি রাখা যাবে না।' });
       dataToUpdate.name = cleanName;
     }
-    if (req.body.phone !== undefined) dataToUpdate.phone = req.body.phone ? String(req.body.phone).trim() : null;
-    if (req.body.area !== undefined) dataToUpdate.area = req.body.area ? String(req.body.area).trim() : null;
+    if (req.body.phone !== undefined) {
+      const cleanPhone = req.body.phone ? sanitizePlainText(req.body.phone, 30) : null;
+      dataToUpdate.phone = cleanPhone || null;
+      dataToUpdate.phoneNormalized = normalizeBdPhone(cleanPhone);
+    }
+    if (req.body.area !== undefined) {
+      dataToUpdate.area = req.body.area ? sanitizePlainText(req.body.area, 120) : null;
+    }
+    if (req.body.relationshipLabel !== undefined) {
+      dataToUpdate.relationshipLabel = req.body.relationshipLabel
+        ? sanitizePlainText(req.body.relationshipLabel, 80)
+        : null;
+    }
     if (req.body.age !== undefined) {
       dataToUpdate.age = req.body.age === null || req.body.age === '' ? null : Number(req.body.age);
     }
-    if (req.body.currentStage !== undefined && Number.isFinite(Number(req.body.currentStage))) {
-      dataToUpdate.currentStage = Math.min(16, Math.max(1, Math.round(Number(req.body.currentStage))));
+    if (authUser.role !== 'member') {
+      if (req.body.currentStage !== undefined && Number.isFinite(Number(req.body.currentStage))) {
+        dataToUpdate.currentStage = Math.min(16, Math.max(1, Math.round(Number(req.body.currentStage))));
+      }
+      if (req.body.growthScore !== undefined && Number.isFinite(Number(req.body.growthScore))) {
+        dataToUpdate.growthScore = Math.min(100, Math.max(0, Math.round(Number(req.body.growthScore))));
+      }
+      if (req.body.weeklyChange !== undefined && Number.isFinite(Number(req.body.weeklyChange))) {
+        dataToUpdate.weeklyChange = Math.round(Number(req.body.weeklyChange));
+      }
+      if (req.body.monthlyChange !== undefined && Number.isFinite(Number(req.body.monthlyChange))) {
+        dataToUpdate.monthlyChange = Math.round(Number(req.body.monthlyChange));
+      }
+      if (req.body.priorityLevel !== undefined && ['growing', 'stable', 'needs_attention', 'high_priority'].includes(req.body.priorityLevel)) {
+        dataToUpdate.priorityLevel = req.body.priorityLevel;
+      }
+      if (req.body.fajrTarget !== undefined) dataToUpdate.fajrTarget = !!req.body.fajrTarget;
+      if (req.body.jummahTarget !== undefined) dataToUpdate.jummahTarget = !!req.body.jummahTarget;
+      if (req.body.deeniyatTarget !== undefined) dataToUpdate.deeniyatTarget = !!req.body.deeniyatTarget;
+      if (req.body.tafseerTarget !== undefined) dataToUpdate.tafseerTarget = !!req.body.tafseerTarget;
     }
-    if (req.body.growthScore !== undefined && Number.isFinite(Number(req.body.growthScore))) {
-      dataToUpdate.growthScore = Math.min(100, Math.max(0, Math.round(Number(req.body.growthScore))));
-    }
-    if (req.body.weeklyChange !== undefined && Number.isFinite(Number(req.body.weeklyChange))) {
-      dataToUpdate.weeklyChange = Math.round(Number(req.body.weeklyChange));
-    }
-    if (req.body.monthlyChange !== undefined && Number.isFinite(Number(req.body.monthlyChange))) {
-      dataToUpdate.monthlyChange = Math.round(Number(req.body.monthlyChange));
-    }
-    if (req.body.priorityLevel !== undefined && ['growing', 'stable', 'needs_attention', 'high_priority'].includes(req.body.priorityLevel)) {
-      dataToUpdate.priorityLevel = req.body.priorityLevel;
-    }
-    if (req.body.fajrTarget !== undefined) dataToUpdate.fajrTarget = !!req.body.fajrTarget;
-    if (req.body.jummahTarget !== undefined) dataToUpdate.jummahTarget = !!req.body.jummahTarget;
-    if (req.body.deeniyatTarget !== undefined) dataToUpdate.deeniyatTarget = !!req.body.deeniyatTarget;
-    if (req.body.tafseerTarget !== undefined) dataToUpdate.tafseerTarget = !!req.body.tafseerTarget;
     if (req.body.photoUrl !== undefined) dataToUpdate.photoUrl = req.body.photoUrl || null;
     if (authUser.role === 'admin' && Array.isArray(req.body.categoryTags)) {
       dataToUpdate.categoryTags = req.body.categoryTags.map(String);
@@ -326,7 +511,7 @@ apiRouter.delete('/contacts/:id', async (req, res) => {
     if (!existing.length) return res.status(404).json({ error: 'Not found' });
 
     if (!canDeleteContact(authUser, existing[0])) {
-      return res.status(403).json({ error: 'এই মেম্বার ডিলিট করার অনুমতি নেই।' });
+      return res.status(403).json({ error: 'এই মেম্বার স্থায়ীভাবে ডিলিট করার অনুমতি নেই।' });
     }
 
     const contactId = req.params.id;
@@ -335,6 +520,9 @@ apiRouter.delete('/contacts/:id', async (req, res) => {
     await db.delete(activityRecords).where(eq(activityRecords.contactId, contactId));
     await db.delete(followUps).where(eq(followUps.contactId, contactId));
     await db.delete(observations).where(eq(observations.contactId, contactId));
+    await db.delete(contactAmalRecords).where(eq(contactAmalRecords.contactId, contactId));
+    await db.delete(memberAssignments).where(eq(memberAssignments.contactId, contactId));
+    await db.delete(personDuplicateFlags).where(or(eq(personDuplicateFlags.newContactId, contactId), eq(personDuplicateFlags.existingContactId, contactId)));
 
     // Delete the contact
     await db.delete(contacts).where(eq(contacts.id, contactId));

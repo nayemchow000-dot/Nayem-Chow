@@ -131,6 +131,10 @@ portalRouter.put('/portal/settings', async (req, res) => {
       careNoContactSoonDays,
       careNoContactUrgentDays,
       careStalledStageDays,
+      featureMemberAddPeople,
+      maxPeoplePerMember,
+      requireApprovalForMemberAdded,
+      requireMonitoringForSupervisor,
     } = parsed.data;
 
     const existing = await db.select().from(brandingSettings).where(eq(brandingSettings.id, 1));
@@ -143,6 +147,14 @@ portalRouter.put('/portal/settings', async (req, res) => {
     if (careNoContactSoonDays !== undefined) updatePayload.careNoContactSoonDays = careNoContactSoonDays;
     if (careNoContactUrgentDays !== undefined) updatePayload.careNoContactUrgentDays = careNoContactUrgentDays;
     if (careStalledStageDays !== undefined) updatePayload.careStalledStageDays = careStalledStageDays;
+    if (featureMemberAddPeople !== undefined) updatePayload.featureMemberAddPeople = featureMemberAddPeople;
+    if (maxPeoplePerMember !== undefined) updatePayload.maxPeoplePerMember = maxPeoplePerMember;
+    if (requireApprovalForMemberAdded !== undefined) {
+      updatePayload.requireApprovalForMemberAdded = requireApprovalForMemberAdded;
+    }
+    if (requireMonitoringForSupervisor !== undefined) {
+      updatePayload.requireMonitoringForSupervisor = requireMonitoringForSupervisor;
+    }
 
     if (existing.length > 0) {
       await db.update(brandingSettings).set(updatePayload).where(eq(brandingSettings.id, 1));
@@ -200,6 +212,10 @@ portalRouter.post('/admin/tracker-items', async (req, res) => {
     }
     const banglaLabel = String(req.body?.banglaLabel || '').trim();
     const group = req.body?.group === 'dawah' ? 'dawah' : 'amal';
+    const audience =
+      req.body?.audience === 'self' || req.body?.audience === 'circle' || req.body?.audience === 'both'
+        ? req.body.audience
+        : 'both';
     const rawKey = String(req.body?.key || '').trim();
     const key =
       rawKey ||
@@ -212,7 +228,7 @@ portalRouter.post('/admin/tracker-items', async (req, res) => {
       : 99;
     const inserted = await db
       .insert(trackerItems)
-      .values({ key, banglaLabel, group, isActive: true, displayOrder })
+      .values({ key, banglaLabel, group, audience, isActive: true, displayOrder })
       .returning();
     res.json(inserted[0]);
   } catch (err: any) {
@@ -230,6 +246,9 @@ portalRouter.put('/admin/tracker-items/:id', async (req, res) => {
     const updateData: any = {};
     if (req.body?.banglaLabel !== undefined) updateData.banglaLabel = String(req.body.banglaLabel).trim();
     if (req.body?.group === 'amal' || req.body?.group === 'dawah') updateData.group = req.body.group;
+    if (req.body?.audience === 'self' || req.body?.audience === 'circle' || req.body?.audience === 'both') {
+      updateData.audience = req.body.audience;
+    }
     if (typeof req.body?.isActive === 'boolean') updateData.isActive = req.body.isActive;
     if (Number.isFinite(Number(req.body?.displayOrder))) updateData.displayOrder = Math.round(Number(req.body.displayOrder));
 
@@ -276,7 +295,7 @@ portalRouter.get('/my-track/today', async (req, res) => {
     const requestedDate = String(req.query.date || getDateStr(0));
     const reportDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ? requestedDate : getDateStr(0);
 
-    const [itemsList, existingReports, recentReports, salahTodayRows] = await Promise.all([
+    const [rawItemsList, existingReports, recentReports, salahTodayRows] = await Promise.all([
       db.select().from(trackerItems).where(eq(trackerItems.isActive, true)).orderBy(asc(trackerItems.displayOrder)),
       db
         .select()
@@ -295,6 +314,7 @@ portalRouter.get('/my-track/today', async (req, res) => {
             .where(and(eq(salahRecords.contactId, authUser.contactId), eq(salahRecords.date, reportDate)))
         : Promise.resolve([]),
     ]);
+    const itemsList = rawItemsList.filter((it) => (it.audience || 'both') !== 'circle');
 
     const todayReport = existingReports[0]
       ? {
@@ -2195,7 +2215,7 @@ portalRouter.get('/portal/home-summary', async (req, res) => {
     const today = getDateStr(0);
 
     if (authUser.role === 'member') {
-      const [itemsList, reports, screenRows, reminders] = await Promise.all([
+      const [rawItemsList, reports, screenRows, reminders] = await Promise.all([
         db.select().from(trackerItems).where(eq(trackerItems.isActive, true)).orderBy(asc(trackerItems.displayOrder)),
         db
           .select()
@@ -2213,6 +2233,7 @@ portalRouter.get('/portal/home-summary', async (req, res) => {
           .where(and(eq(memberReminders.memberAccountId, authUser.userId), eq(memberReminders.isActive, true))),
       ]);
 
+      const itemsList = rawItemsList.filter((it) => (it.audience || 'both') !== 'circle');
       const todayReport = reports.find((r) => r.reportDate === today) || null;
       const todayItems = (todayReport?.items as Record<string, boolean>) || {};
       const completedItemsCount = itemsList.filter((it) => Boolean(todayItems[it.key])).length;
@@ -2307,7 +2328,7 @@ portalRouter.get('/portal/home-summary', async (req, res) => {
 // ==========================================
 // PHASE F: INTERACTIVE TOUR PROGRESS & ADMIN STATS
 // ==========================================
-const LATEST_TOUR_VERSION = 2;
+const LATEST_TOUR_VERSION = 3;
 
 portalRouter.get('/tour/progress', async (req, res) => {
   try {

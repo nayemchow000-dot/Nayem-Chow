@@ -6,7 +6,7 @@ import {
   type MenuAuthContext,
 } from './menuConfig';
 
-export const TOUR_VERSION = 2;
+export const TOUR_VERSION = 3;
 
 export const MEMBER_TOUR_STEPS: TourStep[] = [
   {
@@ -145,6 +145,17 @@ export const MEMBER_TOUR_STEPS: TourStep[] = [
     versionAdded: 1,
   },
   {
+    id: 'member-my-circle',
+    menuConfigId: 'my_circle',
+    title: 'আমার তত্ত্বাবধানে: নতুন সদস্য ও আমল রেকর্ড',
+    description:
+      'এখানে আপনি নিজের দাওয়াতি সাথী ও পরিচিতদের যোগ করে প্রতিদিন তাঁদের আমল ও ফলোআপের হিসাব রাখতে পারেন। সম্মতি নিশ্চিত করে অ্যাডমিন নেটওয়ার্কে যুক্ত থাকবেন।',
+    actionHint: 'উপরের “+ নতুন সদস্য” বাটন অথবা কার্ডের “আজকের আমল” বাটন চিনে রাখুন।',
+    route: '/my-circle',
+    targetSelector: '[data-tour="my-circle-add-btn"]',
+    versionAdded: 3,
+  },
+  {
     id: 'member-help-voice',
     menuConfigId: 'help',
     title: 'সাহায্য, ভয়েস কমান্ড ও গাইড',
@@ -242,6 +253,17 @@ export const COORDINATOR_TOUR_STEPS: TourStep[] = [
     route: '/contacts',
     targetSelector: '[data-tour="contacts-add-btn"]',
     versionAdded: 1,
+  },
+  {
+    id: 'coord-supervisors-network',
+    menuConfigId: 'contacts',
+    title: 'তত্ত্বাবধায়ক ও নেটওয়ার্ক (নতুন)',
+    description:
+      'এখানে সকল তত্ত্বাবধায়কের অধীনে থাকা সদস্য সংখ্যা, অপেক্ষমাণ অনুমোদন, ডুপ্লিকেট সমাধান এবং সম্মতি-ভিত্তিক প্রোফাইল ড্রয়ার দেখা যায়।',
+    actionHint: '“তত্ত্বাবধায়ক ও নেটওয়ার্ক” ট্যাব ও নিচের টেবিল দেখে নিন।',
+    route: '/contacts?tab=supervisors',
+    targetSelector: '[data-tour="admin-circles-table"]',
+    versionAdded: 3,
   },
   {
     id: 'coord-contact-profile',
@@ -391,6 +413,17 @@ export const WHATS_NEW_STEPS: TourStep[] = [
     route: '/',
     targetSelector: '[data-tour="global-search-bar"]',
     versionAdded: 2,
+  },
+  {
+    id: 'wn-my-circle',
+    menuConfigId: 'my_circle',
+    title: 'নতুন: “আমার তত্ত্বাবধানে” (My Circle)',
+    description:
+      'এখন সদস্যরা নিজের ব্যক্তিগত দাওয়াতি সাথীদের যোগ করে দৈনিক আমল (ভয়েস সহ) ও ফলোআপ রাখতে পারেন, আর অ্যাডমিন নেটওয়ার্ক ট্যাবে তা তদারকি করতে পারেন।',
+    actionHint: 'হোম বা সাইডবার থেকে “আমার তত্ত্বাবধানে” খুলে দেখতে পারবেন।',
+    route: '/my-circle',
+    targetSelector: '[data-tour="my-circle-add-btn"]',
+    versionAdded: 3,
   },
   {
     id: 'wn-help-page',

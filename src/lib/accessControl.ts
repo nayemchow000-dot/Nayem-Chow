@@ -23,6 +23,7 @@ export interface ResolvedAuthUser {
   permissions: MemberPermissions;
   contactId: string | null;
   assignedContactIds: Set<string>;
+  selfSupervisedContactIds: Set<string>;
 }
 
 export async function resolveAuthUser(req: any): Promise<ResolvedAuthUser | null> {
@@ -49,13 +50,17 @@ export async function resolveAuthUser(req: any): Promise<ResolvedAuthUser | null
     const permissions: MemberPermissions = (acc.permissions || {}) as MemberPermissions;
 
     const assignedContactIds = new Set<string>();
-    if (role === 'responsible') {
+    const selfSupervisedContactIds = new Set<string>();
+    if (role === 'responsible' || role === 'member') {
       const assignRows = await db
         .select()
         .from(memberAssignments)
         .where(eq(memberAssignments.responsibleAccountId, acc.id));
       for (const a of assignRows) {
         assignedContactIds.add(a.contactId);
+        if (a.relation === 'supervisor' || a.source === 'self_added') {
+          selfSupervisedContactIds.add(a.contactId);
+        }
       }
     }
 
@@ -66,6 +71,7 @@ export async function resolveAuthUser(req: any): Promise<ResolvedAuthUser | null
       permissions,
       contactId: acc.contactId || null,
       assignedContactIds,
+      selfSupervisedContactIds,
     };
   } catch {
     return null;
@@ -80,6 +86,10 @@ export async function getPortalFeatureFlags() {
     careNoContactSoonDays: 7,
     careNoContactUrgentDays: 14,
     careStalledStageDays: 30,
+    featureMemberAddPeople: true,
+    maxPeoplePerMember: 50,
+    requireApprovalForMemberAdded: false,
+    requireMonitoringForSupervisor: false,
   };
   try {
     const rows = await db.select().from(brandingSettings).where(eq(brandingSettings.id, 1));
@@ -91,6 +101,10 @@ export async function getPortalFeatureFlags() {
         careNoContactSoonDays: rows[0].careNoContactSoonDays ?? 7,
         careNoContactUrgentDays: rows[0].careNoContactUrgentDays ?? 14,
         careStalledStageDays: rows[0].careStalledStageDays ?? 30,
+        featureMemberAddPeople: rows[0].featureMemberAddPeople ?? true,
+        maxPeoplePerMember: rows[0].maxPeoplePerMember ?? 50,
+        requireApprovalForMemberAdded: rows[0].requireApprovalForMemberAdded ?? false,
+        requireMonitoringForSupervisor: rows[0].requireMonitoringForSupervisor ?? false,
       };
     }
   } catch {
@@ -109,37 +123,49 @@ export async function getPortalFeatureFlags() {
   };
 }
 
-export function canAccessContact(
+export function canMemberAddPeople(
   authUser: ResolvedAuthUser | null,
-  contact: { id: string; createdByAccountId?: string | null }
+  flags: { featureMemberAddPeople?: boolean }
 ): boolean {
   if (!authUser) return false;
   if (authUser.role === 'admin') return true;
-  if (authUser.role === 'responsible') {
-    const canViewAssigned = authUser.permissions?.viewAssignedMembers !== false;
-    return (
-      (!!authUser.contactId && contact.id === authUser.contactId) ||
-      contact.createdByAccountId === authUser.userId ||
-      (canViewAssigned && authUser.assignedContactIds.has(contact.id))
-    );
-  }
-  return (
-    (!!authUser.contactId && contact.id === authUser.contactId) ||
-    contact.createdByAccountId === authUser.userId
-  );
+  if (flags.featureMemberAddPeople === false) return false;
+  // Default true unless explicitly set to false by admin
+  return authUser.permissions?.addPeople !== false;
 }
 
-export function canCareForContact(
+export function canAccessContact(
   authUser: ResolvedAuthUser | null,
-  contact: { id: string; createdByAccountId?: string | null }
+  contact: { id: string; createdByAccountId?: string | null; removedBySupervisorAt?: Date | string | null }
 ): boolean {
   if (!authUser) return false;
   if (authUser.role === 'admin') return true;
+  if (!!authUser.contactId && contact.id === authUser.contactId) return true;
+  if (contact.removedBySupervisorAt) return false;
+
   if (authUser.role === 'responsible') {
     const canViewAssigned = authUser.permissions?.viewAssignedMembers !== false;
     return (
       (canViewAssigned && authUser.assignedContactIds.has(contact.id)) ||
-      contact.createdByAccountId === authUser.userId
+      authUser.selfSupervisedContactIds.has(contact.id)
+    );
+  }
+  // Regular member: strictly only active supervised/assigned contacts in their circle
+  return authUser.assignedContactIds.has(contact.id);
+}
+
+export function canCareForContact(
+  authUser: ResolvedAuthUser | null,
+  contact: { id: string; createdByAccountId?: string | null; removedBySupervisorAt?: Date | string | null }
+): boolean {
+  if (!authUser) return false;
+  if (authUser.role === 'admin') return true;
+  if (contact.removedBySupervisorAt) return false;
+  if (authUser.role === 'responsible') {
+    const canViewAssigned = authUser.permissions?.viewAssignedMembers !== false;
+    return (
+      (canViewAssigned && authUser.assignedContactIds.has(contact.id)) ||
+      authUser.selfSupervisedContactIds.has(contact.id)
     );
   }
   return false;
@@ -147,30 +173,22 @@ export function canCareForContact(
 
 export function canUseVoiceForContact(
   authUser: ResolvedAuthUser | null,
-  contact: { id: string; createdByAccountId?: string | null }
+  contact: { id: string; createdByAccountId?: string | null; removedBySupervisorAt?: Date | string | null }
 ): boolean {
   if (!authUser) return false;
   if (authUser.role === 'admin') return true;
   if (authUser.role === 'responsible') {
     return !!authUser.permissions?.useVoiceUpdate && canCareForContact(authUser, contact);
   }
-  return (
-    (!!authUser.contactId && contact.id === authUser.contactId) ||
-    contact.createdByAccountId === authUser.userId
-  );
+  return canAccessContact(authUser, contact);
 }
 
 export function canDeleteContact(
   authUser: ResolvedAuthUser | null,
-  contact: { id: string; createdByAccountId?: string | null }
+  _contact: { id: string; createdByAccountId?: string | null }
 ): boolean {
-  if (!authUser) return false;
-  if (authUser.role === 'admin') return true;
-  return (
-    (authUser.role === 'member' || authUser.role === 'responsible') &&
-    contact.createdByAccountId === authUser.userId &&
-    contact.id !== authUser.contactId
-  );
+  // Phase G3: Hard delete is strictly admin-only. Supervisors use soft-remove instead.
+  return Boolean(authUser && authUser.role === 'admin');
 }
 
 export async function getAssignedResponsiblesForContact(

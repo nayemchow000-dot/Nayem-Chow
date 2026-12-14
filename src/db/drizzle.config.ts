@@ -2,9 +2,20 @@ import 'dotenv/config';
 import { defineConfig } from 'drizzle-kit';
 
 export default defineConfig({
-  schema: './src/db/schema.ts',
+  schema: './src/db/schema-base.ts',
   out: './drizzle',
   dialect: 'postgresql',
+  tablesFilter: [
+    'contacts',
+    'salah_records',
+    'activity_records',
+    'follow_ups',
+    'observations',
+    'general_activities',
+    'custom_categories',
+    'branding_settings',
+    'member_accounts',
+  ],
   dbCredentials: process.env.SQL_HOST
     ? {
         host: process.env.SQL_HOST,

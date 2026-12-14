@@ -38,6 +38,14 @@ export default function Dashboard() {
   const { branding } = useBranding();
   const { user, isCoordinator } = useAuth();
   const { enabled: careEnabled, stats: careStats, tasks: careTasks, openDrawer } = useCareRadar();
+  const [circleSummary, setCircleSummary] = useState<{
+    totalSupervisors: number;
+    totalSupervisedPeople: number;
+    newAdded7Days: number;
+    pendingApprovalsCount: number;
+    openDuplicatesCount: number;
+    unassignedRemovedCount: number;
+  } | null>(null);
 
   const fetchContacts = async () => {
     try {
@@ -62,12 +70,23 @@ export default function Dashboard() {
 
   useEffect(() => {
     fetchContacts();
+    const fetchNetwork = () => {
+      if (!isCoordinator) return;
+      apiFetch('/api/admin/circles')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.summary) setCircleSummary(d.summary);
+        })
+        .catch(() => {});
+    };
+    fetchNetwork();
     const handler = () => {
       fetchContacts();
+      fetchNetwork();
     };
     window.addEventListener('voice-data-mutated', handler);
     return () => window.removeEventListener('voice-data-mutated', handler);
-  }, []);
+  }, [isCoordinator]);
 
   const handleQuickUpdate = async (id: string, stage: number, priorityLevel: string, growthScore: number) => {
     await apiFetch(`/api/contacts/${id}`, {
@@ -333,6 +352,54 @@ export default function Dashboard() {
                 </p>
               </div>
               <ArrowRight className="w-5 h-5 text-muted group-hover:text-accent shrink-0" />
+            </Link>
+          </div>
+        )}
+
+        {/* Network Summary Card (নেটওয়ার্ক সারসংক্ষেপ) */}
+        {isCoordinator && circleSummary && (
+          <div className="glass rounded-[22px] p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 border border-accent/20">
+            <div className="space-y-1">
+              <div className="eyebrow text-accent flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5" />
+                নেটওয়ার্ক সারসংক্ষেপ · তত্ত্বাবধান নেটওয়ার্ক
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-xs pt-1 text-text tabular-nums">
+                <span>
+                  তত্ত্বাবধায়ক: <strong className="text-accent-strong">{circleSummary.totalSupervisors}</strong> জন
+                </span>
+                <span>·</span>
+                <span>
+                  নেটওয়ার্কে মোট: <strong className="text-accent-strong">{circleSummary.totalSupervisedPeople}</strong> জন
+                </span>
+                <span>·</span>
+                <span>
+                  ৭ দিনে নতুন: <strong className="text-good-text">{circleSummary.newAdded7Days}</strong> জন
+                </span>
+                {circleSummary.pendingApprovalsCount > 0 && (
+                  <>
+                    <span>·</span>
+                    <Link to="/contacts?tab=supervisors" className="text-soon underline">
+                      অনুমোদন বাকি: {circleSummary.pendingApprovalsCount}
+                    </Link>
+                  </>
+                )}
+                {circleSummary.openDuplicatesCount > 0 && (
+                  <>
+                    <span>·</span>
+                    <Link to="/contacts?tab=supervisors" className="text-bad-text underline">
+                      ডুপ্লিকেট সতর্কতা: {circleSummary.openDuplicatesCount}
+                    </Link>
+                  </>
+                )}
+              </div>
+            </div>
+            <Link
+              to="/contacts?tab=supervisors"
+              className="px-4 py-2 rounded-xl bg-accent/15 hover:bg-accent/25 border border-accent/35 text-xs font-semibold text-accent-strong inline-flex items-center gap-1.5 shrink-0 self-start md:self-auto"
+            >
+              <span>তত্ত্বাবধায়ক ও নেটওয়ার্ক দেখুন</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
         )}

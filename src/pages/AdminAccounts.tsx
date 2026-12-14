@@ -28,6 +28,8 @@ export default function AdminAccounts() {
     viewAssignedMembers: true,
     logDawahForOthers: true,
     useVoiceUpdate: true,
+    addPeople: true,
+    maxPeopleLimit: undefined,
   });
   const [createError, setCreateError] = useState('');
 
@@ -39,6 +41,8 @@ export default function AdminAccounts() {
     viewAssignedMembers: true,
     logDawahForOthers: false,
     useVoiceUpdate: false,
+    addPeople: true,
+    maxPeopleLimit: undefined,
   });
   const [editAssignedIds, setEditAssignedIds] = useState<Set<string>>(new Set());
   const [assignSearch, setAssignSearch] = useState('');
@@ -94,7 +98,17 @@ export default function AdminAccounts() {
           username: newUsername,
           password: newPassword,
           role: newRole,
-          permissions: newRole === 'responsible' ? newPerms : {},
+          permissions:
+            newRole === 'responsible'
+              ? newPerms
+              : newRole === 'member'
+              ? {
+                  addPeople: newPerms.addPeople !== false,
+                  ...(typeof newPerms.maxPeopleLimit === 'number' && newPerms.maxPeopleLimit > 0
+                    ? { maxPeopleLimit: newPerms.maxPeopleLimit }
+                    : {}),
+                }
+              : {},
         })
       });
 
@@ -120,7 +134,17 @@ export default function AdminAccounts() {
     try {
       const updatePayload: any = {
         role: editRole,
-        permissions: editRole === 'responsible' ? editPerms : {},
+        permissions:
+          editRole === 'responsible'
+            ? editPerms
+            : editRole === 'member'
+            ? {
+                addPeople: editPerms.addPeople !== false,
+                ...(typeof editPerms.maxPeopleLimit === 'number' && editPerms.maxPeopleLimit > 0
+                  ? { maxPeopleLimit: editPerms.maxPeopleLimit }
+                  : {}),
+              }
+            : {},
         isActive: editIsActive,
         isPublic: editIsPublic,
       };
@@ -368,6 +392,8 @@ export default function AdminAccounts() {
                                 viewAssignedMembers: acc.permissions?.viewAssignedMembers ?? true,
                                 logDawahForOthers: acc.permissions?.logDawahForOthers ?? false,
                                 useVoiceUpdate: acc.permissions?.useVoiceUpdate ?? false,
+                                addPeople: acc.permissions?.addPeople ?? true,
+                                maxPeopleLimit: acc.permissions?.maxPeopleLimit,
                               });
                               const assigned = assignments
                                 .filter((asg) => asg.responsibleAccountId === acc.id)
@@ -448,6 +474,39 @@ export default function AdminAccounts() {
                   ))}
                 </div>
               </div>
+
+              {(editRole === 'member' || editRole === 'responsible') && (
+                <div className="p-3.5 rounded-2xl glass-2 space-y-2.5">
+                  <div className="font-semibold text-accent-strong">তত্ত্বাবধান সীমা ও অনুমতি (My Circle)</div>
+                  <label className="flex items-center justify-between cursor-pointer">
+                    <span className="text-text/90">নিজের তত্ত্বাবধানে নতুন সদস্য যোগ করতে পারবে</span>
+                    <input
+                      type="checkbox"
+                      checked={editPerms.addPeople !== false}
+                      onChange={(e) => setEditPerms((prev) => ({ ...prev, addPeople: e.target.checked }))}
+                      className="w-4 h-4 accent-accent"
+                    />
+                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted">ব্যক্তিগত সর্বোচ্চ সীমা (খালি = ডিফল্ট)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={200}
+                      value={editPerms.maxPeopleLimit ?? ''}
+                      placeholder="ডিফল্ট"
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setEditPerms((prev) => ({
+                          ...prev,
+                          maxPeopleLimit: raw ? Math.max(1, Math.min(200, Number(raw) || 1)) : undefined,
+                        }));
+                      }}
+                      className="w-24 px-2.5 py-1 forest-input rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+              )}
 
               {editRole === 'responsible' && (
                 <>
@@ -639,6 +698,39 @@ export default function AdminAccounts() {
                   <option value="admin" className="bg-surface-solid">অ্যাডমিন (Admin)</option>
                 </select>
               </div>
+
+              {(newRole === 'member' || newRole === 'responsible') && (
+                <div className="p-3 rounded-xl glass-2 space-y-2">
+                  <div className="text-accent-strong font-medium">তত্ত্বাবধান সীমা ও অনুমতি</div>
+                  <label className="flex items-center justify-between cursor-pointer">
+                    <span className="text-text/85">নিজের তত্ত্বাবধানে সদস্য যোগ করতে পারবে</span>
+                    <input
+                      type="checkbox"
+                      checked={newPerms.addPeople !== false}
+                      onChange={(e) => setNewPerms((prev) => ({ ...prev, addPeople: e.target.checked }))}
+                      className="w-4 h-4 accent-accent"
+                    />
+                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted">সর্বোচ্চ সীমা (ঐচ্ছিক)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={200}
+                      value={newPerms.maxPeopleLimit ?? ''}
+                      placeholder="ডিফল্ট"
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setNewPerms((prev) => ({
+                          ...prev,
+                          maxPeopleLimit: raw ? Math.max(1, Math.min(200, Number(raw) || 1)) : undefined,
+                        }));
+                      }}
+                      className="w-24 px-2.5 py-1 forest-input rounded-lg text-xs"
+                    />
+                  </div>
+                </div>
+              )}
 
               {newRole === 'responsible' && (
                 <div className="p-3 rounded-xl glass-2 space-y-2">

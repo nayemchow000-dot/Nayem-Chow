@@ -82,7 +82,7 @@ export default function ContactProfile() {
     'ai-guidance',
     'journey',
     'salah',
-    ...(isCoordinator ? ['self-report', 'admin-obs', 'ai-analysis'] : []),
+    ...(isCoordinator ? ['self-report', 'circle-records', 'admin-obs', 'ai-analysis'] : ['circle-records']),
     ...(isCoordinator || canVoice ? ['audit'] : []),
   ];
   const activeTab = validTabs.includes(rawTab) ? rawTab : 'overview';
@@ -115,6 +115,26 @@ export default function ContactProfile() {
     selfReport: any;
     adminObservations: Observation[];
     trackerItems: any[];
+  } | null>(null);
+  const [circleRecordsData, setCircleRecordsData] = useState<{
+    addedVia: string;
+    reviewStatus: string;
+    relationshipLabel?: string | null;
+    addedByAccountId?: string | null;
+    addedByName?: string | null;
+    supervisorAccountId?: string | null;
+    supervisorName?: string | null;
+    removedBySupervisorAt?: string | null;
+    removedReason?: string | null;
+    itemLabels: Record<string, string>;
+    records: Array<{
+      id: string;
+      recordDate: string;
+      recordedByName?: string | null;
+      source: string;
+      note?: string | null;
+      items: Array<{ key: string; done: boolean }>;
+    }>;
   } | null>(null);
   const [newObsText, setNewObsText] = useState('');
   const [newObsCategory, setNewObsCategory] = useState('Admin Observation');
@@ -160,8 +180,9 @@ export default function ContactProfile() {
           ? apiFetch(`/api/contacts/${id}/voice-history`).then((r) => (r.ok ? r.json() : []))
           : Promise.resolve([]),
         isCoordinator ? apiFetch(`/api/contacts/${id}/monitoring-view`).then((r) => (r.ok ? r.json() : null)) : Promise.resolve(null),
+        apiFetch(`/api/contacts/${id}/circle-records`).then((r) => (r.ok ? r.json() : null)),
       ])
-        .then(([salahData, fuData, insData, vhData, monData]) => {
+        .then(([salahData, fuData, insData, vhData, monData, circleRecData]) => {
           setSalahLogs(Array.isArray(salahData) ? salahData : []);
           setFollowUpsList(Array.isArray(fuData) ? fuData : []);
           if (insData) {
@@ -171,6 +192,7 @@ export default function ContactProfile() {
           }
           setVoiceHistory(Array.isArray(vhData) ? vhData : []);
           setMonitoringView(monData || null);
+          setCircleRecordsData(circleRecData || null);
         })
         .catch(() => {});
     } catch (err: any) {
@@ -396,6 +418,31 @@ export default function ContactProfile() {
                 সক্রিয় ইনডিকেটর: {resolvedMemberCategories.join(' · ')}
               </div>
             )}
+            {circleRecordsData && (circleRecordsData.addedByName || circleRecordsData.supervisorName || circleRecordsData.addedVia === 'member') && (
+              <div className="flex flex-wrap items-center gap-2 mt-2 text-xs">
+                {circleRecordsData.addedVia === 'member' && (
+                  <Badge variant="success">সদস্য কর্তৃক যুক্ত</Badge>
+                )}
+                {circleRecordsData.relationshipLabel && (
+                  <Badge variant="outline">সম্পর্ক: {circleRecordsData.relationshipLabel}</Badge>
+                )}
+                {circleRecordsData.supervisorName && (
+                  isCoordinator && circleRecordsData.supervisorAccountId ? (
+                    <Link
+                      to={`/contacts?tab=supervisors&supervisorAccountId=${circleRecordsData.supervisorAccountId}`}
+                      className="text-accent hover:underline"
+                    >
+                      তত্ত্বাবধায়ক: {circleRecordsData.supervisorName}
+                    </Link>
+                  ) : (
+                    <span className="text-muted">তত্ত্বাবধায়ক: {circleRecordsData.supervisorName}</span>
+                  )
+                )}
+                {circleRecordsData.addedByName && circleRecordsData.addedByName !== circleRecordsData.supervisorName && (
+                  <span className="text-muted">· যোগ করেছেন: {circleRecordsData.addedByName}</span>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -451,7 +498,7 @@ export default function ContactProfile() {
             </DialogContent>
           </Dialog>
 
-          {(isAdmin || (!!user && contact.createdByAccountId === user.id && contact.id !== user.contactId)) && (
+          {isAdmin && (
             <Dialog>
               <DialogTrigger asChild>
                 <Button
@@ -497,6 +544,9 @@ export default function ContactProfile() {
         <TabsList data-tour="contact-profile-tabs" className="mb-6 flex-wrap h-auto gap-1">
           <TabsTrigger value="overview">Overview & Follow-ups</TabsTrigger>
           {isCoordinator && <TabsTrigger value="self-report">Self Report</TabsTrigger>}
+          <TabsTrigger value="circle-records">
+            তত্ত্বাবধায়কের আমল-রেকর্ড ({toBanglaDigits(circleRecordsData?.records?.length || 0)})
+          </TabsTrigger>
           {isCoordinator && <TabsTrigger value="admin-obs">Admin Observation</TabsTrigger>}
           {isCoordinator && <TabsTrigger value="ai-analysis">AI Analysis</TabsTrigger>}
           <TabsTrigger value="ai-guidance">AI Gap & Guidance</TabsTrigger>
@@ -1507,6 +1557,59 @@ export default function ContactProfile() {
             })()}
           </TabsContent>
         )}
+
+        {/* SUPERVISOR AMAL RECORDS TAB ("তত্ত্বাবধায়কের আমল-রেকর্ড") */}
+        <TabsContent value="circle-records" className="space-y-4">
+          <Card>
+            <CardHeader className="border-b border-line-1 pb-3">
+              <CardTitle className="text-sm flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-accent" />
+                <span>তত্ত্বাবধায়ক কর্তৃক রেকর্ডকৃত দৈনিক আমল</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-3">
+              {!circleRecordsData || circleRecordsData.records.length === 0 ? (
+                <p className="text-xs text-muted text-center py-6">
+                  এখনো কোনো তত্ত্বাবধায়ক আমল-রেকর্ড যুক্ত করা হয়নি।
+                </p>
+              ) : (
+                circleRecordsData.records.map((rec) => {
+                  const doneItems = (rec.items || []).filter((i) => i.done);
+                  return (
+                    <div key={rec.id} className="p-4 rounded-2xl glass-2 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-mono text-accent font-semibold tabular-nums">
+                          {rec.recordDate}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <Badge variant="outline">
+                            {rec.recordedByName || 'তত্ত্বাবধায়ক'} · {rec.source === 'voice' ? 'ভয়েস নোট' : 'ম্যানুয়াল'}
+                          </Badge>
+                          <span className="text-accent-strong font-mono tabular-nums">
+                            সম্পন্ন: {toBanglaDigits(doneItems.length)}টি
+                          </span>
+                        </div>
+                      </div>
+                      {doneItems.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {doneItems.map((it) => (
+                            <span
+                              key={it.key}
+                              className="px-2 py-0.5 rounded-full bg-good-soft border border-good-line text-good-text text-[11px]"
+                            >
+                              ✓ {circleRecordsData.itemLabels[it.key] || it.key}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {rec.note && <p className="text-xs text-muted italic">“{rec.note}”</p>}
+                    </div>
+                  );
+                })
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
 
         {/* ADMIN OBSERVATION TAB */}
         {isCoordinator && (

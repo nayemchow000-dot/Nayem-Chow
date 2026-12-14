@@ -13,6 +13,7 @@ import {
   careTasks,
   careSnapshots,
   brandingSettings,
+  contactAmalRecords,
 } from '../db/schema';
 import { eq, desc, inArray } from 'drizzle-orm';
 import type { CareChannel, CareUrgency, CareTask } from '../types';
@@ -122,6 +123,7 @@ export async function recomputeCareForContact(
     linkedAccounts,
     existingTasks,
     existingSnapRows,
+    amalRows,
   ] = await Promise.all([
     db.select().from(followUps).where(eq(followUps.contactId, contactId)).orderBy(desc(followUps.date), desc(followUps.createdAt)),
     db.select().from(observations).where(eq(observations.contactId, contactId)).orderBy(desc(observations.date), desc(observations.createdAt)),
@@ -131,6 +133,7 @@ export async function recomputeCareForContact(
     db.select().from(memberAccounts).where(eq(memberAccounts.contactId, contactId)),
     db.select().from(careTasks).where(eq(careTasks.contactId, contactId)).orderBy(desc(careTasks.updatedAt)),
     db.select().from(careSnapshots).where(eq(careSnapshots.contactId, contactId)),
+    db.select().from(contactAmalRecords).where(eq(contactAmalRecords.contactId, contactId)).orderBy(desc(contactAmalRecords.recordDate)).limit(14),
   ]);
 
   const assignedAccountId = assignRows[0]?.responsibleAccountId ?? null;
@@ -177,10 +180,11 @@ export async function recomputeCareForContact(
     });
   }
 
-  // 2. No contact days
+  // 2. No contact days (also considers supervisor amal record date if present)
   const lastFuDate = fuRows[0]?.date;
   const lastObsDate = obsRows[0]?.date;
-  const latestTouch = [lastFuDate, lastObsDate].filter(Boolean).sort().reverse()[0];
+  const lastAmalDate = amalRows[0]?.recordDate;
+  const latestTouch = [lastFuDate, lastObsDate, lastAmalDate].filter(Boolean).sort().reverse()[0];
   const daysSinceTouch = latestTouch ? daysBetween(latestTouch, now) : daysBetween(contact.firstContactDate, now);
 
   if (daysSinceTouch >= thresholds.noContactUrgentDays) {
@@ -370,7 +374,7 @@ export async function recomputeCareForContact(
   if (!contact.phone) missingMeta.push('ফোন নম্বর');
   if (!contact.area) missingMeta.push('এলাকা');
   if (!contact.categoryTags || contact.categoryTags.length === 0) missingMeta.push('ক্যাটাগরি/ইনডিকেটর');
-  if (obsRows.length === 0) missingMeta.push('প্রাথমিক পর্যবেক্ষণ');
+  if (obsRows.length === 0 && amalRows.length === 0) missingMeta.push('প্রাথমিক পর্যবেক্ষণ');
   if (missingMeta.length >= 2) {
     signals.push({
       key: 'unknown_info',
@@ -381,6 +385,55 @@ export async function recomputeCareForContact(
       channel: 'note',
       dueDays: 5,
     });
+  }
+
+  // 10. Supervisor circle amal record gap (Phase G6)
+  if (contact.addedVia === 'member' || amalRows.length > 0) {
+    const daysSinceAmal = amalRows[0]
+      ? daysBetween(amalRows[0].recordDate, now)
+      : daysBetween(contact.firstContactDate, now);
+    if (amalRows.length === 0 && daysSinceAmal >= 3) {
+      signals.push({
+        key: 'circle_amal_gap',
+        urgency: 'soon',
+        title: 'তত্ত্বাবধানাধীন ব্যক্তির প্রথম আমল-রেকর্ড বাকি',
+        reason: `তালিকায় যুক্ত হওয়ার পর ${daysSinceAmal} দিন পেরিয়েছে, এখনো কোনো আমল-রেকর্ড সংরক্ষিত হয়নি।`,
+        suggestedAction: 'তত্ত্বাবধায়কের সাথে যোগাযোগ করে অথবা ভয়েসে প্রথম আমলের খোঁজ নোট করুন।',
+        channel: 'note',
+        dueDays: 2,
+      });
+    } else if (amalRows.length > 0) {
+      const recentSlice = amalRows.slice(0, 3);
+      let doneCnt = 0;
+      let totalCnt = 0;
+      for (const rec of recentSlice) {
+        for (const it of rec.items || []) {
+          totalCnt++;
+          if (it.done) doneCnt++;
+        }
+      }
+      if (daysSinceAmal >= 4) {
+        signals.push({
+          key: 'circle_amal_gap',
+          urgency: daysSinceAmal >= 7 ? 'soon' : 'ok',
+          title: `গত ${daysSinceAmal} দিন আমল-রেকর্ড হালনাগাদ হয়নি`,
+          reason: `সর্বশেষ আমল-রেকর্ড ছিল ${amalRows[0].recordDate} তারিখে।`,
+          suggestedAction: `${contact.name}-এর সাম্প্রতিক অবস্থা জেনে নতুন আমল-রেকর্ড দিন।`,
+          channel: contact.phone ? 'call' : 'whatsapp',
+          dueDays: 2,
+        });
+      } else if (totalCnt >= 6 && doneCnt / totalCnt < 0.35) {
+        signals.push({
+          key: 'circle_amal_low_streak',
+          urgency: 'ok',
+          title: 'সাম্প্রতিক আমলে অতিরিক্ত উৎসাহ ও সঙ্গ প্রয়োজন',
+          reason: 'গত কয়েকদিনের রেকর্ডে তুলনামূলক কম আমল চিহ্নিত হয়েছে (সহযোগিতার দৃষ্টিতে)।',
+          suggestedAction: `${contact.name}-কে আন্তরিক সালাম জানিয়ে মসজিদ বা পাঠচক্রে সাথে থাকার দাওয়াত দিন।`,
+          channel: 'mosque',
+          dueDays: 3,
+        });
+      }
+    }
   }
 
   // Suppress signals that already have an active snoozed or dismissed task

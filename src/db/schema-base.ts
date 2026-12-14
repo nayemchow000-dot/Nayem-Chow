@@ -22,6 +22,13 @@ export const contacts = pgTable('contacts', {
   photoUrl: text('photo_url'),
   categoryTags: jsonb('category_tags').$type<string[]>().default([]),
   createdByAccountId: uuid('created_by_account_id'),
+  addedVia: text('added_via').default('admin'), // 'admin' | 'member'
+  reviewStatus: text('review_status').default('approved'), // 'approved' | 'pending' | 'rejected'
+  consentNote: text('consent_note'),
+  removedBySupervisorAt: timestamp('removed_by_supervisor_at', { withTimezone: true }),
+  removedReason: text('removed_reason'),
+  phoneNormalized: text('phone_normalized'),
+  relationshipLabel: text('relationship_label'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -109,6 +116,10 @@ export const brandingSettings = pgTable('branding_settings', {
   careNoContactSoonDays: integer('care_no_contact_soon_days').default(7),
   careNoContactUrgentDays: integer('care_no_contact_urgent_days').default(14),
   careStalledStageDays: integer('care_stalled_stage_days').default(30),
+  featureMemberAddPeople: boolean('feature_member_add_people').default(true),
+  maxPeoplePerMember: integer('max_people_per_member').default(50),
+  requireApprovalForMemberAdded: boolean('require_approval_for_member_added').default(false),
+  requireMonitoringForSupervisor: boolean('require_monitoring_for_supervisor').default(false),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 

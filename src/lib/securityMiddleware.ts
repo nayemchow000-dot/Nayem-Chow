@@ -112,6 +112,18 @@ export const voiceLimiter = rateLimit({
   },
 });
 
+export const circleAddLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req: any) => String(req.headers['authorization'] || req.ip || 'anon').slice(-32),
+  validate: { trustProxy: false, xForwardedForHeader: false },
+  message: {
+    error: 'এক ঘণ্টায় সর্বোচ্চ ১০ জন নতুন সদস্য যোগ করা যাবে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+  },
+});
+
 const safeImageField = z
   .string()
   .trim()
@@ -170,6 +182,10 @@ export const portalSettingsUpdateSchema = z.object({
   careNoContactSoonDays: z.coerce.number().int().min(1).max(60).optional(),
   careNoContactUrgentDays: z.coerce.number().int().min(2).max(90).optional(),
   careStalledStageDays: z.coerce.number().int().min(5).max(180).optional(),
+  featureMemberAddPeople: z.boolean().optional(),
+  maxPeoplePerMember: z.coerce.number().int().min(1).max(500).optional(),
+  requireApprovalForMemberAdded: z.boolean().optional(),
+  requireMonitoringForSupervisor: z.boolean().optional(),
 });
 
 const screenTimeCategoriesSchema = z
@@ -237,6 +253,63 @@ export const tourProgressUpsertSchema = z.object({
   status: z.enum(['completed', 'skipped', 'in_progress']).optional(),
   incrementOpen: z.boolean().optional(),
 });
+
+export const circlePersonCreateSchema = z.object({
+  name: z.string().trim().min(1, 'সদস্যের নাম আবশ্যক।').max(120),
+  phone: z.string().trim().max(30).nullish(),
+  area: z.string().trim().max(120).nullish(),
+  relationshipLabel: z.string().trim().max(80).nullish(),
+  initialNote: z.string().trim().max(1000).nullish(),
+  consentAccepted: z.boolean().refine((v) => v === true, {
+    message: 'স্বচ্ছতা ও সম্মতি বক্সে টিক দেওয়া আবশ্যক।',
+  }),
+});
+
+export const circlePersonUpdateSchema = z.object({
+  name: z.string().trim().min(1, 'নাম খালি রাখা যাবে না।').max(120).optional(),
+  phone: z.string().trim().max(30).nullish(),
+  area: z.string().trim().max(120).nullish(),
+  relationshipLabel: z.string().trim().max(80).nullish(),
+  note: z.string().trim().max(1000).nullish(),
+  suggestedCategory: z.string().trim().max(120).nullish(),
+});
+
+export const circleAmalUpsertSchema = z.object({
+  recordDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'সঠিক তারিখ দিন (YYYY-MM-DD)').optional(),
+  items: z
+    .array(
+      z.object({
+        key: z.string().trim().min(1).max(100),
+        done: z.boolean(),
+      })
+    )
+    .max(50),
+  note: z.string().trim().max(1000).nullish(),
+  source: z.enum(['supervisor', 'self', 'voice']).optional().default('supervisor'),
+});
+
+export const circleRemoveSchema = z.object({
+  reason: z.string().trim().max(300).nullish(),
+});
+
+export const circleFollowupCreateSchema = z.object({
+  date: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  topic: z.string().trim().min(1, 'আলোচনার বিষয় বা নোট লিখুন।').max(500),
+  response: z.string().trim().max(500).nullish(),
+  nextAction: z.string().trim().max(300).nullish(),
+  nextActionDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).nullish().or(z.literal('')),
+});
+
+export const circleTransferSchema = z.object({
+  toAccountId: z.string().regex(UUID_REGEX, 'সঠিক নতুন তত্ত্বাবধায়ক নির্বাচন করুন।'),
+  contactId: z.string().regex(UUID_REGEX).optional(),
+  reason: z.string().trim().max(300).nullish(),
+});
+
+export const duplicateResolveSchema = z.object({
+  resolution: z.enum(['merged', 'co_supervised', 'dismissed']),
+});
+
 
 
 

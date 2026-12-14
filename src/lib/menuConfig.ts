@@ -13,6 +13,7 @@ export type MenuIconName =
   | 'settings'
   | 'help'
   | 'my_track'
+  | 'my_circle'
   | 'my_dawah'
   | 'my_time'
   | 'my_reports'
@@ -383,6 +384,23 @@ export const MEMBER_MENU_ITEMS: MenuItemDef[] = [
     keywords: ['দাওয়াতি কাজ', 'দাওয়াত লগ', 'কাকে দাওয়াত', 'ফলাফল', 'dawah log'],
   },
   {
+    id: 'my_circle',
+    titleBn: 'আমার তত্ত্বাবধানে',
+    actionSubtitleBn: 'যোগ করুন · আমল রেকর্ড · ফলোআপ',
+    englishTooltip: 'My Supervised Circle',
+    route: '/my-circle',
+    matchPrefixes: ['/my-circle'],
+    iconName: 'my_circle',
+    roles: ['member'],
+    featureFlagKey: 'featureMemberAddPeople',
+    keywords: ['আমার তত্ত্বাবধানে', 'তত্ত্বাবধান', 'নতুন সদস্য', 'সদস্য যোগ', 'আমল রেকর্ড', 'ফলোআপ', 'my circle', 'circle'],
+    pageActions: [
+      { id: 'circle_new', label: '+ নতুন সদস্য', actionEvent: 'page_new', variant: 'accent' },
+      { id: 'circle_voice', label: 'ভয়েস কমান্ড', actionEvent: 'open_voice_center' },
+      { id: 'circle_my_track', label: 'আমার আমল', route: '/my-track' },
+    ],
+  },
+  {
     id: 'my_time',
     titleBn: 'আমার সময়',
     actionSubtitleBn: 'স্ক্রিন টাইম · লক্ষ্য · স্ক্রিনশট',
@@ -529,7 +547,7 @@ export const COORDINATOR_LAUNCHER_GROUPS: LauncherGroupCard[] = [
         chips: [
           { id: 'c_new_member', label: 'নতুন সদস্য যোগ', route: '/contacts?action=new', keywords: ['নতুন সদস্য যোগ'] },
           { id: 'c_all_members', label: 'সদস্য তালিকা', route: '/contacts', keywords: ['সদস্য তালিকা'] },
-          { id: 'c_filter_members', label: 'এলাকা/স্টেজ ফিল্টার', route: '/contacts', keywords: ['ফিল্টার'] },
+          { id: 'c_supervisors', label: 'তত্ত্বাবধায়ক ও নেটওয়ার্ক', route: '/contacts?tab=supervisors', keywords: ['তত্ত্বাবধায়ক', 'নেটওয়ার্ক', 'supervisors'] },
         ],
       },
       {
@@ -756,6 +774,22 @@ export const MEMBER_LAUNCHER_ROOMS: LauncherRoom[] = [
     ],
   },
   {
+    id: 'm_room_circle',
+    menuId: 'my_circle',
+    titleBn: 'আমার তত্ত্বাবধানে',
+    descriptionBn: 'নতুন সদস্য যোগ করুন, আমল রেকর্ড ও ফলোআপ রাখুন',
+    route: '/my-circle',
+    iconName: 'my_circle',
+    roles: ['member'],
+    featureFlagKey: 'featureMemberAddPeople',
+    quickAdd: { label: '+ নতুন সদস্য', route: '/my-circle?action=new', roles: ['member'] },
+    chips: [
+      { id: 'm_c_add', label: '+ নতুন সদস্য', route: '/my-circle?action=new', keywords: ['নতুন সদস্য যোগ'] },
+      { id: 'm_c_amal', label: 'আজকের আমল রেকর্ড', route: '/my-circle', keywords: ['আমল রেকর্ড'] },
+      { id: 'm_c_followup', label: 'ফলোআপ ও খোঁজ', route: '/my-circle?filter=followup', keywords: ['ফলোআপ'] },
+    ],
+  },
+  {
     id: 'm_room_time',
     menuId: 'my_time',
     titleBn: 'আমার সময়',
@@ -904,6 +938,16 @@ export const GLOBAL_QUICK_ADD_ITEMS: QuickAddItem[] = [
     featureFlagKey: 'featureMyDawahTrack',
     keywords: ['দাওয়াতি কাজ', 'দাওয়াত লগ'],
   },
+  {
+    id: 'qa_member_circle_add',
+    labelBn: 'নতুন সদস্য যোগ',
+    subtitleBn: 'আমার তত্ত্বাবধানে পরিচিতজন যোগ করুন',
+    iconName: 'my_circle',
+    route: '/my-circle?action=new',
+    roles: ['member'],
+    featureFlagKey: 'featureMemberAddPeople',
+    keywords: ['নতুন সদস্য যোগ', 'আমার তত্ত্বাবধানে', 'সদস্য যোগ'],
+  },
 ];
 
 // ==========================================
@@ -1029,10 +1073,17 @@ export function getBreadcrumbs(
     crumbs.push({ label: 'আজকের কাজ', route: '/today' });
   } else if (pathname === '/contacts') {
     crumbs.push({ label: 'সদস্য ও পরিচিতজন', route: '/contacts' });
-    if (action === 'new') crumbs.push({ label: 'নতুন সদস্য' });
+    if (tab === 'supervisors') crumbs.push({ label: 'তত্ত্বাবধায়ক ও নেটওয়ার্ক' });
+    else if (action === 'new') crumbs.push({ label: 'নতুন সদস্য' });
   } else if (pathname.startsWith('/contacts/')) {
     crumbs.push({ label: 'সদস্য ও পরিচিতজন', route: '/contacts' });
     crumbs.push({ label: extraLabel || 'সদস্য প্রোফাইল' });
+  } else if (pathname === '/my-circle') {
+    crumbs.push({ label: 'আমার তত্ত্বাবধানে', route: '/my-circle' });
+    if (action === 'new') crumbs.push({ label: 'নতুন সদস্য যোগ' });
+  } else if (pathname.startsWith('/my-circle/')) {
+    crumbs.push({ label: 'আমার তত্ত্বাবধানে', route: '/my-circle' });
+    crumbs.push({ label: extraLabel || 'সদস্য বিবরণ' });
   } else if (pathname.startsWith('/categories')) {
     crumbs.push({ label: 'ক্যাটাগরি ও ক্যাম্পেইন', route: '/categories' });
     if (action === 'new') crumbs.push({ label: 'নতুন ক্যাটাগরি' });

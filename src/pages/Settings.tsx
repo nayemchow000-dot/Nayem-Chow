@@ -98,6 +98,10 @@ export default function Settings() {
     careNoContactSoonDays: 7,
     careNoContactUrgentDays: 14,
     careStalledStageDays: 30,
+    featureMemberAddPeople: true,
+    maxPeoplePerMember: 50,
+    requireApprovalForMemberAdded: false,
+    requireMonitoringForSupervisor: false,
   });
   const [savingPortal, setSavingPortal] = useState(false);
   const [portalSaved, setPortalSaved] = useState(false);
@@ -106,6 +110,7 @@ export default function Settings() {
   const [trackerItems, setTrackerItems] = useState<TrackerItem[]>([]);
   const [newItemLabel, setNewItemLabel] = useState('');
   const [newItemGroup, setNewItemGroup] = useState<'amal' | 'dawah'>('amal');
+  const [newItemAudience, setNewItemAudience] = useState<'self' | 'circle' | 'both'>('both');
 
   const fetchPortalAndTracker = async () => {
     try {
@@ -285,6 +290,7 @@ export default function Settings() {
       body: JSON.stringify({
         banglaLabel: newItemLabel.trim(),
         group: newItemGroup,
+        audience: newItemAudience,
         displayOrder: trackerItems.length + 1,
       }),
     });
@@ -299,6 +305,15 @@ export default function Settings() {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ isActive: !item.isActive }),
+    });
+    if (res.ok) fetchPortalAndTracker();
+  };
+
+  const handleChangeTrackerAudience = async (item: TrackerItem, audience: 'self' | 'circle' | 'both') => {
+    const res = await apiFetch(`/api/admin/tracker-items/${item.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ audience }),
     });
     if (res.ok) fetchPortalAndTracker();
   };
@@ -425,6 +440,71 @@ export default function Settings() {
               </div>
             </div>
 
+            <div className="pt-2 border-t border-line-1 space-y-2.5">
+              <div className="text-xs font-semibold text-accent-strong">
+                আমার তত্ত্বাবধানে (My Circle) সেটিংস
+              </div>
+
+              <label className="flex items-center justify-between p-3 rounded-2xl glass-2 cursor-pointer gap-3">
+                <div>
+                  <div className="text-xs font-medium text-text">সদস্যদের নতুন ব্যক্তি যোগ ও তত্ত্বাবধান সক্রিয় রাখুন</div>
+                  <div className="text-[11px] text-muted">চালু থাকলে সদস্যরা নিজের দাওয়াতি সাথীদের আমল ট্র্যাক করতে পারবেন</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(portalForm.featureMemberAddPeople ?? true)}
+                  onChange={(e) => setPortalForm((p) => ({ ...p, featureMemberAddPeople: e.target.checked }))}
+                  className="w-4 h-4 accent-accent shrink-0"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-3 rounded-2xl glass-2 cursor-pointer gap-3">
+                <div>
+                  <div className="text-xs font-medium text-text">নতুন সদস্য অ্যাডমিন অনুমোদন সাপেক্ষ করুন</div>
+                  <div className="text-[11px] text-muted">চালু করলে সদস্য কর্তৃক যোগকৃত ব্যক্তিরা প্রাথমিক অবস্থায় অপেক্ষমাণ থাকবেন</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(portalForm.requireApprovalForMemberAdded)}
+                  onChange={(e) => setPortalForm((p) => ({ ...p, requireApprovalForMemberAdded: e.target.checked }))}
+                  className="w-4 h-4 accent-accent shrink-0"
+                />
+              </label>
+
+              <label className="flex items-center justify-between p-3 rounded-2xl glass-2 cursor-pointer gap-3">
+                <div>
+                  <div className="text-xs font-medium text-text">তত্ত্বাবধায়কের জন্য নিজস্ব মনিটরিং শর্ত</div>
+                  <div className="text-[11px] text-muted">চালু থাকলে তত্ত্বাবধায়কদের নিজের মনিটরিং চালু রাখার পরামর্শ দেওয়া হবে</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(portalForm.requireMonitoringForSupervisor)}
+                  onChange={(e) => setPortalForm((p) => ({ ...p, requireMonitoringForSupervisor: e.target.checked }))}
+                  className="w-4 h-4 accent-accent shrink-0"
+                />
+              </label>
+
+              <div className="flex items-center justify-between gap-3 p-3 rounded-2xl glass-2">
+                <div>
+                  <div className="text-xs font-medium text-text">প্রতি সদস্যের সর্বোচ্চ তত্ত্বাবধান সীমা</div>
+                  <div className="text-[11px] text-muted">১ থেকে ২০০ জন পর্যন্ত</div>
+                </div>
+                <Input
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={portalForm.maxPeoplePerMember ?? 50}
+                  onChange={(e) =>
+                    setPortalForm((p) => ({
+                      ...p,
+                      maxPeoplePerMember: Math.max(1, Math.min(200, Number(e.target.value) || 50)),
+                    }))
+                  }
+                  className="w-24"
+                />
+              </div>
+            </div>
+
             <Button onClick={handleSavePortalSettings} disabled={savingPortal} className="w-full gap-2">
               <Save className="w-4 h-4" />
               {portalSaved ? 'সংরক্ষিত হয়েছে!' : savingPortal ? 'সংরক্ষণ হচ্ছে...' : 'ফিচার ও থ্রেশহোল্ড সেভ করুন'}
@@ -459,6 +539,15 @@ export default function Settings() {
                 <option value="amal" className="bg-surface-solid">ব্যক্তিগত আমল</option>
                 <option value="dawah" className="bg-surface-solid">দাওয়াহ ও জামাআত</option>
               </select>
+              <select
+                value={newItemAudience}
+                onChange={(e) => setNewItemAudience(e.target.value as 'self' | 'circle' | 'both')}
+                className="h-10 rounded-xl forest-input px-3 text-xs text-text"
+              >
+                <option value="both" className="bg-surface-solid">উভয় (নিজে + তত্ত্বাবধান)</option>
+                <option value="self" className="bg-surface-solid">শুধু নিজের</option>
+                <option value="circle" className="bg-surface-solid">শুধু তত্ত্বাবধান</option>
+              </select>
               <Button type="submit" size="sm" className="gap-1 shrink-0 h-10 px-4">
                 <Plus className="w-4 h-4" />
                 যোগ
@@ -477,6 +566,18 @@ export default function Settings() {
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
+                    <select
+                      value={it.audience || 'both'}
+                      onChange={(e) =>
+                        handleChangeTrackerAudience(it, e.target.value as 'self' | 'circle' | 'both')
+                      }
+                      className="h-7 rounded-lg forest-input px-2 text-[10px] text-text"
+                      aria-label="প্রযোজ্য ক্ষেত্র"
+                    >
+                      <option value="both" className="bg-surface-solid">উভয়</option>
+                      <option value="self" className="bg-surface-solid">নিজের</option>
+                      <option value="circle" className="bg-surface-solid">তত্ত্বাবধান</option>
+                    </select>
                     <button
                       type="button"
                       onClick={() => handleToggleTrackerItem(it)}

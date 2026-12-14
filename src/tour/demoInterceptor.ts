@@ -308,6 +308,61 @@ export async function interceptTourDemoMutation(
     return jsonResponse({ demo: true, blockedInDemo: true, ok: true });
   }
 
+  // 11. My Circle (আমার তত্ত্বাবধানে) mutations
+  if (path === '/api/my-circle' && upper === 'POST') {
+    emitTourPracticeAction('my-circle-add');
+    recordIntercept(upper, path, 'নতুন সদস্য যোগ প্র্যাকটিস মোডে নিরাপদে আটকে রাখা হয়েছে');
+    return jsonResponse({
+      demo: true,
+      person: {
+        id: `demo-person-${Date.now()}`,
+        name: body.name || 'ডেমো সদস্য',
+        phone: body.phone || null,
+        area: body.area || null,
+        relationshipLabel: body.relationshipLabel || null,
+        reviewStatus: 'approved',
+        firstContactDate: new Date().toISOString().slice(0, 10),
+      },
+      duplicateWarning: null,
+      requiresApproval: false,
+    });
+  }
+
+  if (path === '/api/my-circle/analyze-voice' && upper === 'POST') {
+    recordIntercept(upper, path, 'তত্ত্বাবধান ভয়েস বিশ্লেষণ প্র্যাকটিস মোডে সিমুলেট করা হয়েছে');
+    return jsonResponse({
+      demo: true,
+      contactId: body.contactId || 'demo-person',
+      personName: 'ডেমো সদস্য',
+      checkedKeys: ['fajr_jamat'],
+      uncheckedKeys: [],
+      extractedNote: body.transcription || 'ডেমো ভয়েস নোট',
+      summary: 'ডেমো মোড: ফজর জামাত শনাক্ত করা হয়েছে',
+    });
+  }
+
+  if (/^\/api\/my-circle\/[^/]+\/amal$/.test(path) && upper === 'PUT') {
+    emitTourPracticeAction('my-circle-amal');
+    recordIntercept(upper, path, 'তত্ত্বাবধানের আমল রেকর্ড প্র্যাকটিস মোডে নিরাপদে আটকে রাখা হয়েছে');
+    return jsonResponse({ demo: true, record: { id: 'demo-amal', ...body } });
+  }
+
+  if (/^\/api\/my-circle\/[^/]+\/follow-ups$/.test(path) && upper === 'POST') {
+    emitTourPracticeAction('my-circle-followup');
+    recordIntercept(upper, path, 'তত্ত্বাবধান ফলোআপ নোট প্র্যাকটিস মোডে আটকে রাখা হয়েছে');
+    return jsonResponse({ demo: true, id: `demo-fu-${Date.now()}`, ...body });
+  }
+
+  if (/^\/api\/my-circle\/[^/]+\/remove$/.test(path) && upper === 'POST') {
+    recordIntercept(upper, path, 'তত্ত্বাবধান থেকে সরানোর অনুরোধ প্র্যাকটিস মোডে ব্লক করা হয়েছে');
+    return jsonResponse({ demo: true, success: true, message: 'ডেমো মোডে আসল তথ্য পরিবর্তন করা হয়নি।' });
+  }
+
+  if (/^\/api\/my-circle\/[^/]+$/.test(path) && upper === 'PUT') {
+    recordIntercept(upper, path, 'সদস্যের তথ্য সম্পাদনা প্র্যাকটিস মোডে আটকে রাখা হয়েছে');
+    return jsonResponse({ demo: true, id: path.split('/').pop(), ...body });
+  }
+
   // Generic safe simulated success for any other coordinator/admin mutation in demo mode
   emitTourPracticeAction('generic-demo-mutation');
   recordIntercept(upper, path, `নিরাপদ ডেমো মোডে ${upper} অনুরোধ আটকে রাখা হয়েছে`);

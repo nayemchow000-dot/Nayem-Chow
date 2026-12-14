@@ -11,6 +11,10 @@ const DEFAULT_FLAGS: PortalSettings = {
   careNoContactSoonDays: 7,
   careNoContactUrgentDays: 14,
   careStalledStageDays: 30,
+  featureMemberAddPeople: true,
+  maxPeoplePerMember: 50,
+  requireApprovalForMemberAdded: false,
+  requireMonitoringForSupervisor: false,
 };
 
 interface AuthContextType {

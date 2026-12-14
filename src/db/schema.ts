@@ -79,6 +79,9 @@ export const memberAssignments = pgTable('member_assignments', {
   id: uuid('id').defaultRandom().primaryKey(),
   responsibleAccountId: uuid('responsible_account_id').references(() => memberAccounts.id, { onDelete: 'cascade' }).notNull(),
   contactId: uuid('contact_id').references(() => contacts.id, { onDelete: 'cascade' }).notNull(),
+  relation: text('relation').default('responsible').notNull(), // 'responsible' | 'supervisor'
+  isPrimary: boolean('is_primary').default(true).notNull(),
+  source: text('source').default('admin').notNull(), // 'admin' | 'self_added' | 'transfer'
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (t) => [
   uniqueIndex('member_assignments_resp_contact_idx').on(t.responsibleAccountId, t.contactId),
@@ -89,6 +92,7 @@ export const trackerItems = pgTable('tracker_items', {
   key: text('key').notNull(),
   banglaLabel: text('bangla_label').notNull(),
   group: text('group').default('amal').notNull(), // 'amal' | 'dawah'
+  audience: text('audience').default('both').notNull(), // 'self' | 'circle' | 'both'
   isActive: boolean('is_active').default(true).notNull(),
   displayOrder: integer('display_order').default(0).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -270,4 +274,38 @@ export const tourProgress = pgTable('tour_progress', {
 }, (t) => [
   uniqueIndex('tour_progress_account_tour_idx').on(t.accountId, t.tourId),
 ]);
+
+export const contactAmalRecords = pgTable('contact_amal_records', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  contactId: uuid('contact_id').references(() => contacts.id, { onDelete: 'cascade' }).notNull(),
+  recordedByAccountId: uuid('recorded_by_account_id').references(() => memberAccounts.id, { onDelete: 'cascade' }).notNull(),
+  recordDate: date('record_date').notNull(),
+  items: jsonb('items').$type<Array<{ key: string; done: boolean }>>().default([]).notNull(),
+  note: text('note'),
+  source: text('source').default('supervisor').notNull(), // 'supervisor' | 'self' | 'voice'
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex('contact_amal_records_unique_idx').on(t.contactId, t.recordDate, t.recordedByAccountId),
+]);
+
+export const personDuplicateFlags = pgTable('person_duplicate_flags', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  newContactId: uuid('new_contact_id').references(() => contacts.id, { onDelete: 'cascade' }).notNull(),
+  existingContactId: uuid('existing_contact_id').references(() => contacts.id, { onDelete: 'cascade' }).notNull(),
+  requestedByAccountId: uuid('requested_by_account_id').references(() => memberAccounts.id, { onDelete: 'cascade' }).notNull(),
+  status: text('status').default('open').notNull(), // 'open' | 'merged' | 'co_supervised' | 'dismissed'
+  resolvedBy: uuid('resolved_by').references(() => memberAccounts.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const circleAuditLog = pgTable('circle_audit_log', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  accountId: uuid('account_id').references(() => memberAccounts.id, { onDelete: 'set null' }),
+  action: text('action').notNull(), // 'add' | 'edit' | 'amal_record' | 'remove' | 'transfer' | 'admin_view' | 'approve' | 'reject' | 'duplicate_resolve'
+  contactId: uuid('contact_id').references(() => contacts.id, { onDelete: 'set null' }),
+  meta: jsonb('meta').$type<Record<string, any>>().default({}).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 

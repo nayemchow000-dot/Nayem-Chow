@@ -41,6 +41,8 @@ const AdminAccounts = lazy(() => import('./pages/AdminAccounts'));
 const AIDashboard = lazy(() => import('./pages/AIDashboard'));
 const MyDawahTrack = lazy(() => import('./pages/MyDawahTrack'));
 const MyTime = lazy(() => import('./pages/MyTime'));
+const MyCircle = lazy(() => import('./pages/MyCircle'));
+const MyCirclePerson = lazy(() => import('./pages/MyCirclePerson'));
 const Monitoring = lazy(() => import('./pages/Monitoring'));
 
 function PageFallback() {
@@ -409,6 +411,8 @@ function ProtectedShellInner() {
                     <Route path="/help" element={<HelpAndTour />} />
                     <Route path="/my-track" element={<MyDawahTrack />} />
                     <Route path="/my-time" element={<MyTime />} />
+                    <Route path="/my-circle" element={<MyCircle />} />
+                    <Route path="/my-circle/:contactId" element={<MyCirclePerson />} />
                     <Route path="/my-reports" element={<MyDawahTrack initialTab="weekly" />} />
                     <Route path="/my-settings" element={<MyDawahTrack initialTab="privacy" />} />
                     <Route path="/monitoring" element={isCoordinator ? <Monitoring /> : <Navigate to="/my-track" replace />} />

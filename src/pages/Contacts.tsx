@@ -9,6 +9,8 @@ import { useCareRadar } from '../contexts/CareRadarContext';
 import VoiceDawahModal from '../components/VoiceDawahModal';
 import CareRadarBell from '../components/CareRadarBell';
 import PageChrome from '../components/PageChrome';
+import AdminCirclesTab from '../components/AdminCirclesTab';
+import { toBanglaDigits } from '../lib/dhakaTime';
 
 export default function Contacts() {
   const navigate = useNavigate();
@@ -28,6 +30,12 @@ export default function Contacts() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filterPriority, setFilterPriority] = useState<string>('all');
+  const [filterSource, setFilterSource] = useState<string>(() => {
+    if (searchParams.get('review') === 'pending') return 'pending_review';
+    if (searchParams.get('addedBy') === 'member') return 'member_added';
+    if (searchParams.get('duplicate') === 'true') return 'duplicate';
+    return 'all';
+  });
   
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [savingAdd, setSavingAdd] = useState(false);
@@ -39,11 +47,19 @@ export default function Contacts() {
   const [contactToDelete, setContactToDelete] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const activeTab = isCoordinator && searchParams.get('tab') === 'supervisors' ? 'supervisors' : 'members';
+
   const fetchContacts = async () => {
     try {
       setLoading(true);
       setError(null);
-      const res = await apiFetch('/api/contacts');
+      const qs = new URLSearchParams();
+      for (const k of ['addedBy', 'supervisor', 'review', 'unassigned', 'duplicate']) {
+        const val = searchParams.get(k);
+        if (val) qs.set(k, val);
+      }
+      const queryStr = qs.toString();
+      const res = await apiFetch(queryStr ? `/api/contacts?${queryStr}` : '/api/contacts');
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.error || 'API request failed');
@@ -66,7 +82,7 @@ export default function Contacts() {
 
   useEffect(() => {
     fetchContacts();
-  }, []);
+  }, [searchParams]);
 
   useEffect(() => {
     if (searchParams.get('action') === 'new') {
@@ -77,8 +93,8 @@ export default function Contacts() {
     }
   }, [searchParams, setSearchParams]);
 
-  const canDeleteContact = (c: Contact) => {
-    return isAdmin || (!!user && c.createdByAccountId === user.id && c.id !== user.contactId);
+  const canDeleteContact = (_c: Contact) => {
+    return isAdmin;
   };
 
   const handleAddBrother = async (e?: React.FormEvent) => {
@@ -148,8 +164,11 @@ export default function Contacts() {
 
   const filtered = contacts
     .filter(c => {
-      const matchesSearch = c.name.toLowerCase().includes(search.toLowerCase()) || c.area?.toLowerCase().includes(search.toLowerCase());
+      const matchesSearch = c.name.toLowerCase().includes(search.toLowerCase()) || (c.area || '').toLowerCase().includes(search.toLowerCase());
       if (!matchesSearch) return false;
+      if (filterSource === 'member_added' && c.addedVia !== 'member') return false;
+      if (filterSource === 'pending_review' && c.reviewStatus !== 'pending') return false;
+      if (filterSource === 'duplicate' && !(c.duplicateOpenCount && c.duplicateOpenCount > 0)) return false;
       if (filterPriority === 'needs_care') {
         const u = careSummaries[c.id]?.urgency;
         return u === 'urgent' || u === 'soon';
@@ -168,7 +187,7 @@ export default function Contacts() {
 
   useEffect(() => {
     setPage(1);
-  }, [search, filterPriority]);
+  }, [search, filterPriority, filterSource]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -292,10 +311,52 @@ export default function Contacts() {
         </div>
       )}
 
+      {isCoordinator && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const next = new URLSearchParams(searchParams);
+              next.delete('tab');
+              setSearchParams(next, { replace: true });
+            }}
+            className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+              activeTab === 'members'
+                ? 'bg-accent/18 border-accent/40 text-accent-strong font-semibold'
+                : 'glass-2 text-muted hover:text-text'
+            }`}
+          >
+            সদস্য তালিকা ({toBanglaDigits(contacts.length)})
+          </button>
+          <button
+            type="button"
+            data-tour="contacts-supervisors-tab"
+            onClick={() => {
+              const next = new URLSearchParams(searchParams);
+              next.set('tab', 'supervisors');
+              setSearchParams(next, { replace: true });
+            }}
+            className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+              activeTab === 'supervisors'
+                ? 'bg-accent/18 border-accent/40 text-accent-strong font-semibold'
+                : 'glass-2 text-muted hover:text-text'
+            }`}
+          >
+            তত্ত্বাবধায়ক ও নেটওয়ার্ক
+          </button>
+        </div>
+      )}
+
+      {activeTab === 'supervisors' && isCoordinator ? (
+        <AdminCirclesTab
+          initialSupervisorId={searchParams.get('supervisorAccountId') || searchParams.get('supervisor')}
+          onMutated={fetchContacts}
+        />
+      ) : (
       <Card className="overflow-hidden">
         <CardContent className="p-0">
-          <div data-tour="contacts-toolbar" className="p-4 border-b border-line-1 flex gap-4 bg-surface-1 flex-col sm:flex-row">
-            <div className="relative flex-1 max-w-md">
+          <div data-tour="contacts-toolbar" className="p-4 border-b border-line-1 flex gap-3 bg-surface-1 flex-col sm:flex-row flex-wrap">
+            <div className="relative flex-1 min-w-[200px] max-w-md">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted" />
               <Input
                 id="contacts-search-input"
@@ -305,7 +366,7 @@ export default function Contacts() {
                 onChange={e => setSearch(e.target.value)}
               />
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <select
                 className="h-10 rounded-xl forest-input px-3 py-2 text-sm text-text"
                 value={filterPriority}
@@ -320,6 +381,18 @@ export default function Contacts() {
                 <option value="growing" className="bg-surface-solid">Growing</option>
                 <option value="stable" className="bg-surface-solid">Stable</option>
               </select>
+              {isCoordinator && (
+                <select
+                  className="h-10 rounded-xl forest-input px-3 py-2 text-xs text-text"
+                  value={filterSource}
+                  onChange={(e) => setFilterSource(e.target.value)}
+                >
+                  <option value="all" className="bg-surface-solid">সব উৎস</option>
+                  <option value="member_added" className="bg-surface-solid">সদস্য কর্তৃক যোগকৃত</option>
+                  <option value="pending_review" className="bg-surface-solid">অনুমোদনের অপেক্ষায়</option>
+                  {isAdmin && <option value="duplicate" className="bg-surface-solid">ডুপ্লিকেট সতর্কতা</option>}
+                </select>
+              )}
             </div>
           </div>
 
@@ -352,14 +425,24 @@ export default function Contacts() {
                   paginated.map(contact => (
                     <tr key={contact.id} className="hover:bg-surface-1 transition-colors group">
                       <td className="px-5 py-4">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <Link to={`/contacts/${contact.id}`} className="font-semibold text-text hover:text-accent-strong transition-colors">
                             {contact.name}
                           </Link>
                           <CareRadarBell contactId={contact.id} compact />
+                          {contact.addedVia === 'member' && (
+                            <Badge variant="success">নতুন (সদস্য কর্তৃক)</Badge>
+                          )}
+                          {contact.reviewStatus === 'pending' && (
+                            <Badge variant="warning">অনুমোদনের অপেক্ষায়</Badge>
+                          )}
+                          {isAdmin && (contact.duplicateOpenCount || 0) > 0 && (
+                            <Badge variant="destructive">ডুপ্লিকেট</Badge>
+                          )}
                         </div>
                         <div className="text-muted text-[11px] mt-0.5 font-mono tabular-nums">
                           যুক্ত: {contact.firstContactDate || '২০২৬'}
+                          {contact.supervisorName ? ` · তত্ত্বাবধায়ক: ${contact.supervisorName}` : contact.addedByName ? ` · যোগ: ${contact.addedByName}` : ''}
                         </div>
                       </td>
                       <td className="px-5 py-4">
@@ -570,6 +653,7 @@ export default function Contacts() {
 
         </CardContent>
       </Card>
+      )}
 
       <Dialog open={!!contactToDelete} onOpenChange={(open) => !open && setContactToDelete(null)}>
         <DialogContent>

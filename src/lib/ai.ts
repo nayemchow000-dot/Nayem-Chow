@@ -1206,6 +1206,120 @@ Match clearly performed items to matchedItemKeys, extract any Dawah interactions
   }
 }
 
+export interface CircleVoiceAmalResult {
+  checkedKeys: string[];
+  uncheckedKeys: string[];
+  extractedNote: string | null;
+  summary: string;
+}
+
+export async function analyzeVoiceForCirclePerson(params: {
+  personName: string;
+  transcription: string;
+  trackerItems: Array<{ key: string; banglaLabel: string; group: string }>;
+}): Promise<CircleVoiceAmalResult> {
+  const text = params.transcription.trim();
+  const validKeys = new Set(params.trackerItems.map((t) => t.key));
+
+  const fallback = (): CircleVoiceAmalResult => {
+    const lower = text.toLowerCase();
+    const checkedKeys: string[] = [];
+    const uncheckedKeys: string[] = [];
+    const clauses = lower.split(/[,।\n]+/);
+    for (const item of params.trackerItems) {
+      const words = item.banglaLabel
+        .toLowerCase()
+        .split(/[\s,/()-]+/)
+        .filter((w) => w.length >= 3);
+      const clause = clauses.find((c) => words.some((w) => c.includes(w)));
+      if (!clause) continue;
+      if (/পড়েনি|করেনি|হয়নি|যায়নি|নেই|মিস|বাদ|পারেনি/.test(clause)) {
+        uncheckedKeys.push(item.key);
+      } else {
+        checkedKeys.push(item.key);
+      }
+    }
+    return {
+      checkedKeys,
+      uncheckedKeys,
+      extractedNote: text,
+      summary:
+        checkedKeys.length > 0 || uncheckedKeys.length > 0
+          ? `${params.personName}-এর জন্য ${checkedKeys.length}টি সম্পন্ন এবং ${uncheckedKeys.length}টি বাকি আইটেম চিহ্নিত হয়েছে (নিশ্চিত করার আগে যাচাই করুন)।`
+          : 'ভয়েস নোটটি পর্যালোচনার জন্য প্রস্তুত। অনুগ্রহ করে আইটেম মিলিয়ে সংরক্ষণ করুন।',
+    };
+  };
+
+  if (!resolveGeminiApiKey()) {
+    return fallback();
+  }
+
+  try {
+    await discoverModels().catch(() => {});
+    const ai = getAiClient();
+    const smartModel = getPrimaryModel('smart');
+    const thinkingCfg = buildThinkingConfig(smartModel, 'low');
+
+    const prompt = `Supervisor's Bengali voice note about ${params.personName}'s daily Amal:
+"""
+${text}
+"""
+
+TRACKER_ITEMS (only return keys from this list):
+${JSON.stringify(params.trackerItems, null, 2)}
+
+Rules:
+- Put items explicitly described as completed/done (e.g. "হয়েছে", "পড়েছে", "গেছে") into checkedKeys.
+- Put items explicitly described as missed/not done (e.g. "পড়েনি", "হয়নি", "মিস করেছে", "যায়নি") into uncheckedKeys.
+- Put any extra context into extractedNote in clean Bengali.
+- Write a warm 1-sentence Bengali summary.`;
+
+    const response = await withTimeout(
+      ai.models.generateContent({
+        model: smartModel,
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'You extract structured daily amal checklist updates for a supervised person from a Bengali voice note. Return strict JSON only.',
+          ...(thinkingCfg || {}),
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              checkedKeys: { type: Type.ARRAY, items: { type: Type.STRING } },
+              uncheckedKeys: { type: Type.ARRAY, items: { type: Type.STRING } },
+              extractedNote: { type: Type.STRING },
+              summary: { type: Type.STRING },
+            },
+            required: ['checkedKeys', 'uncheckedKeys', 'summary'],
+          },
+        },
+      }),
+      18000,
+      'সদস্য আমল ভয়েস বিশ্লেষণ'
+    );
+
+    const parsed = JSON.parse((response.text ?? '{}').trim());
+    const checkedKeys = Array.isArray(parsed.checkedKeys)
+      ? parsed.checkedKeys.map(String).filter((k: string) => validKeys.has(k))
+      : [];
+    const uncheckedSet = new Set(checkedKeys);
+    const uncheckedKeys = Array.isArray(parsed.uncheckedKeys)
+      ? parsed.uncheckedKeys.map(String).filter((k: string) => validKeys.has(k) && !uncheckedSet.has(k))
+      : [];
+
+    return {
+      checkedKeys,
+      uncheckedKeys,
+      extractedNote: parsed.extractedNote ? String(parsed.extractedNote).trim() : null,
+      summary: String(parsed.summary || 'ভয়েস বিশ্লেষণ সম্পন্ন হয়েছে — যাচাই করে সংরক্ষণ করুন।'),
+    };
+  } catch (err: any) {
+    console.warn('[Circle Voice Fallback]', err?.message || err);
+    return fallback();
+  }
+}
+
 export interface ScreenTimeScreenshotExtraction {
   recordDate: string | null;
   totalMinutes: number;

@@ -19,6 +19,17 @@ export interface Contact {
   photoUrl?: string;
   categoryTags?: string[];
   createdByAccountId?: string | null;
+  addedVia?: string | null;
+  reviewStatus?: 'approved' | 'pending' | 'rejected' | string | null;
+  consentNote?: string | null;
+  removedBySupervisorAt?: string | null;
+  removedReason?: string | null;
+  phoneNormalized?: string | null;
+  relationshipLabel?: string | null;
+  addedByName?: string | null;
+  supervisorName?: string | null;
+  supervisorAccountId?: string | null;
+  duplicateOpenCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -157,6 +168,8 @@ export interface MemberPermissions {
   viewAssignedMembers?: boolean;
   logDawahForOthers?: boolean;
   useVoiceUpdate?: boolean;
+  addPeople?: boolean;
+  maxPeopleLimit?: number | null;
 }
 
 export interface PrivacySettings {
@@ -219,11 +232,14 @@ export interface PublicProfileData {
   };
 }
 
+export type TrackerAudience = 'self' | 'circle' | 'both';
+
 export interface TrackerItem {
   id: string;
   key: string;
   banglaLabel: string;
   group: 'amal' | 'dawah';
+  audience?: TrackerAudience;
   isActive: boolean;
   displayOrder: number;
   createdAt: string;
@@ -383,6 +399,10 @@ export interface PortalSettings {
   careNoContactSoonDays: number;
   careNoContactUrgentDays: number;
   careStalledStageDays: number;
+  featureMemberAddPeople: boolean;
+  maxPeoplePerMember: number;
+  requireApprovalForMemberAdded: boolean;
+  requireMonitoringForSupervisor: boolean;
 }
 
 export type TourStatus = 'completed' | 'skipped' | 'in_progress';
@@ -408,6 +428,96 @@ export interface AdminTourStats {
   completionRatePct: number;
   byRole: Record<UserRole, { total: number; completed: number }>;
 }
+
+export interface ContactAmalRecordItem {
+  key: string;
+  done: boolean;
+}
+
+export interface ContactAmalRecord {
+  id: string;
+  contactId: string;
+  recordedByAccountId: string;
+  recordedByName?: string | null;
+  recordDate: string;
+  items: ContactAmalRecordItem[];
+  note?: string | null;
+  source: 'supervisor' | 'self' | 'voice';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CirclePersonCard {
+  id: string;
+  name: string;
+  phone?: string | null;
+  area?: string | null;
+  relationshipLabel?: string | null;
+  reviewStatus?: string | null;
+  firstContactDate: string;
+  todayDoneCount: number;
+  todayTotalCount: number;
+  lastRecordDate?: string | null;
+  lastFollowupDate?: string | null;
+  nextFollowupDate?: string | null;
+  hasPendingFollowup: boolean;
+  careStatus: 'ok' | 'soon' | 'urgent';
+  careHint?: string | null;
+  weeklyCompletionPct: number;
+}
+
+export interface CircleSummaryResponse {
+  totalPeople: number;
+  activeThisWeek: number;
+  pendingTodayAmal: number;
+  pendingFollowups: number;
+  maxPeopleLimit: number;
+  canAddPeople: boolean;
+  reminders: Array<{
+    id: string;
+    text: string;
+    contactId?: string;
+    kind: 'amal' | 'followup';
+  }>;
+  gentleSuggestions: Array<{
+    contactId: string;
+    name: string;
+    message: string;
+    actionType: 'amal' | 'followup';
+  }>;
+}
+
+export interface PersonDuplicateFlag {
+  id: string;
+  newContactId: string;
+  existingContactId: string;
+  requestedByAccountId: string;
+  status: 'open' | 'merged' | 'co_supervised' | 'dismissed';
+  resolvedBy?: string | null;
+  createdAt: string;
+  newContact?: { id: string; name: string; phone?: string | null; area?: string | null; createdAt?: string };
+  existingContact?: { id: string; name: string; phone?: string | null; area?: string | null; supervisorName?: string | null };
+  requestedByName?: string | null;
+}
+
+export interface AdminCircleSupervisorRow {
+  accountId: string;
+  username: string;
+  name: string;
+  role: UserRole;
+  phone?: string | null;
+  contactId?: string | null;
+  monitoringEnabled: boolean;
+  supervisedCount: number;
+  activeThisWeekCount: number;
+  avgCompletionPct: number;
+  needsFollowupCount: number;
+  pendingApprovalCount: number;
+  lastActivityAt?: string | null;
+  canAddPeople: boolean;
+  maxPeopleLimit?: number | null;
+}
+
 
 
 
