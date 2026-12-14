@@ -1,18 +1,26 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Compass, Eye, Hand, Play, ArrowRight, Clock } from 'lucide-react';
+import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { Compass, Play, FlaskConical, Sparkles, ArrowRight } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTour } from './TourProvider';
-import { TourMode } from './types';
+import { toBanglaDigits } from '../lib/dhakaTime';
 
 export default function TourPrompt() {
   const { user } = useAuth();
-  const { promptVisible, mode, startTour, dismissPrompt } = useTour();
-  const [selectedMode, setSelectedMode] = useState<TourMode>(mode);
+  const {
+    promptVisible,
+    primaryProgress,
+    hasPausedTour,
+    hasWhatsNew,
+    startTour,
+    resumeTour,
+    startWhatsNewTour,
+    dismissPrompt,
+  } = useTour();
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!promptVisible) return;
-    // Focus primary CTA for screen-reader and keyboard accessibility
     const timer = window.setTimeout(() => {
       const btn = dialogRef.current?.querySelector<HTMLButtonElement>('[data-tour-primary-start]');
       btn?.focus();
@@ -21,7 +29,7 @@ export default function TourPrompt() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        dismissPrompt();
+        dismissPrompt(true);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -31,13 +39,13 @@ export default function TourPrompt() {
     };
   }, [promptVisible, dismissPrompt]);
 
-  if (!promptVisible || !user) return null;
+  if (!promptVisible || !user || typeof document === 'undefined') return null;
 
   const displayName = user.contact?.name || user.username || 'ভাই';
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-4 no-print"
+      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 no-print"
       role="dialog"
       aria-modal="true"
       aria-labelledby="tour-prompt-title"
@@ -45,7 +53,7 @@ export default function TourPrompt() {
     >
       <div
         className="fixed inset-0 bg-scrim backdrop-blur-sm"
-        onClick={dismissPrompt}
+        onClick={() => dismissPrompt(true)}
       />
 
       <div
@@ -57,92 +65,83 @@ export default function TourPrompt() {
             <Compass className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <div className="eyebrow text-accent mb-1">APP GUIDE · ট্রায়াল গাইড</div>
+            <div className="eyebrow text-accent mb-1">APP GUIDE · গাইডেড ট্যুর</div>
             <h2
               id="tour-prompt-title"
               className="text-base sm:text-lg font-semibold text-text leading-snug"
             >
-              আসসালামু আলাইকুম, {displayName}! অ্যাপটি কীভাবে ব্যবহার করবেন তা কি এখন একটু ট্রায়াল দিয়ে দেখে নিতে চান?
+              অ্যাপটি কীভাবে ব্যবহার করবেন, দেখে নিতে চান?
             </h2>
+            <p className="text-xs text-muted mt-0.5">
+              আসসালামু আলাইকুম, {displayName}! নিরাপদ ডেমো মোডে সব অপশন ঘুরে ও অনুশীলন করে দেখতে পারবেন।
+            </p>
           </div>
         </div>
 
-        <p className="text-xs text-muted leading-relaxed">
-          এই গাইডে আপনার আসল কোনো তথ্য বদলাবে না — নিরাপদ ডেমো মোডে সব অপশন ঘুরে দেখতে ও অনুশীলন করতে পারবেন।
-        </p>
-
-        {/* Two learning modes */}
-        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="ট্যুরের ধরন">
-          <button
-            type="button"
-            onClick={() => setSelectedMode('watch')}
-            aria-checked={selectedMode === 'watch'}
-            role="radio"
-            className={`min-h-[44px] p-2.5 rounded-2xl border text-left transition-all flex items-center gap-2 cursor-pointer ${
-              selectedMode === 'watch'
-                ? 'bg-accent/16 border-accent/50 text-text'
-                : 'glass-2 text-muted hover:text-text'
-            }`}
-          >
-            <Eye className={`w-4 h-4 shrink-0 ${selectedMode === 'watch' ? 'text-accent' : ''}`} />
-            <div className="min-w-0">
-              <div className="text-xs font-semibold truncate">দেখে শিখি</div>
-              <div className="text-[10px] opacity-80 truncate">সহজ পরিচিতি</div>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSelectedMode('practice')}
-            aria-checked={selectedMode === 'practice'}
-            role="radio"
-            className={`min-h-[44px] p-2.5 rounded-2xl border text-left transition-all flex items-center gap-2 cursor-pointer ${
-              selectedMode === 'practice'
-                ? 'bg-accent/16 border-accent/50 text-text'
-                : 'glass-2 text-muted hover:text-text'
-            }`}
-          >
-            <Hand className={`w-4 h-4 shrink-0 ${selectedMode === 'practice' ? 'text-accent' : ''}`} />
-            <div className="min-w-0">
-              <div className="text-xs font-semibold truncate">হাতে-কলমে করি</div>
-              <div className="text-[10px] opacity-80 truncate">প্র্যাকটিক্যাল ডেমো</div>
-            </div>
-          </button>
-        </div>
-
-        {/* Exact 3 Required Action Buttons (>= 44px touch targets) */}
         <div className="flex flex-col gap-2 pt-1">
+          {hasPausedTour && primaryProgress && (
+            <button
+              type="button"
+              data-tour-primary-start
+              onClick={() => resumeTour(false)}
+              className="w-full min-h-[46px] px-4 py-2.5 rounded-xl forest-btn-primary text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              <span>
+                আগের জায়গা থেকে চালিয়ে যান (ধাপ {toBanglaDigits((primaryProgress.lastStep || 0) + 1)})
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
-            data-tour-primary-start
-            onClick={() => startTour(selectedMode)}
-            className="w-full min-h-[46px] px-4 py-2.5 rounded-xl forest-btn-primary text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+            {...(!hasPausedTour ? { 'data-tour-primary-start': true } : {})}
+            onClick={() => startTour({ practice: false, fromBeginning: true })}
+            className={`w-full min-h-[46px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer ${
+              hasPausedTour
+                ? 'border border-line-2 bg-surface-1 hover:bg-surface-2 text-text'
+                : 'forest-btn-primary'
+            }`}
           >
             <Play className="w-4 h-4 fill-current" />
-            <span>হ্যাঁ, ট্রায়াল শুরু করুন</span>
+            <span>হ্যাঁ, ট্যুর শুরু করুন (~৩ মিনিট)</span>
           </button>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={dismissPrompt}
-              className="min-h-[44px] px-3 py-2 rounded-xl border border-line-2 bg-surface-1 hover:bg-surface-2 text-xs font-medium text-text flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <span>এখন না, সরাসরি অ্যাপে যাই</span>
-              <ArrowRight className="w-3.5 h-3.5 text-muted" />
-            </button>
+          <button
+            type="button"
+            onClick={() => startTour({ practice: true, fromBeginning: true })}
+            className="w-full min-h-[44px] px-4 py-2 rounded-xl border border-accent/40 bg-accent/10 hover:bg-accent/18 text-accent-strong text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <FlaskConical className="w-4 h-4 text-accent" />
+            <span>প্র্যাকটিস মোডে করে দেখি</span>
+          </button>
 
+          {hasWhatsNew && (
             <button
               type="button"
-              onClick={dismissPrompt}
-              className="min-h-[44px] px-3 py-2 rounded-xl glass-2 hover:border-line-2 text-xs font-medium text-muted hover:text-text flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              onClick={() => startWhatsNewTour(false)}
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl glass-2 hover:border-soon/45 text-xs font-medium text-soon flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Clock className="w-3.5 h-3.5" />
-              <span>পরে দেখব</span>
+              <Sparkles className="w-4 h-4" />
+              <span>নতুন কী এলো (১ মিনিট)</span>
             </button>
-          </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => dismissPrompt(true)}
+            className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-line-2 bg-surface-1 hover:bg-surface-2 text-xs font-medium text-muted hover:text-text flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <span>এখন না</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
         </div>
+
+        <p className="text-[11px] text-faint text-center">
+          প্র্যাকটিস মোডে কোনো আসল ডেটা পরিবর্তন বা মুছে ফেলা হয় না · পরে “সাহায্য ও ট্যুর” থেকে আবার চালাতে পারবেন।
+        </p>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

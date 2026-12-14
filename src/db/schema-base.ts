@@ -133,6 +133,7 @@ export const memberAccounts = pgTable('member_accounts', {
   privacyArea: boolean('privacy_area').default(true).notNull(),
   themePreference: text('theme_preference'),
   textScale: text('text_scale'),
+  askTourOnLogin: boolean('ask_tour_on_login').default(true).notNull(),
 
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

@@ -39,6 +39,7 @@ import { Button, Card, CardContent, CardHeader, CardTitle, Input } from '../comp
 import ScreenTimeComparisonCard, {
   getScreenTimeSourceLabelBn,
 } from '../components/ScreenTimeComparisonCard';
+import PageChrome from '../components/PageChrome';
 
 const SCREEN_TIME_PRESETS = [
   { label: '১ ঘ.', minutes: 60 },
@@ -509,7 +510,8 @@ export default function MyTime() {
   };
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto pb-12">
+    <div data-tour="my-time-main" className="space-y-6 max-w-6xl mx-auto pb-12">
+      <PageChrome />
       {/* Header */}
       <div data-tour="my-time-header" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>

@@ -8,19 +8,24 @@ import CarePlanDrawer from './components/CarePlanDrawer';
 import PortalUsageTracker from './components/PortalUsageTracker';
 import { BrandLogo } from './components/BrandLogo';
 import { ThemeSwitcher, FirstLoginThemePrompt } from './components/ThemeSwitcher';
+import QuickAddMenu, { MobileLauncherSheet, MobileQuickAddSheet, renderMenuIcon } from './components/QuickAddMenu';
+import { getSidebarMenuItems } from './lib/menuConfig';
+import { apiFetch } from './lib/api';
+import { toBanglaDigits } from './lib/dhakaTime';
 import {
-  LayoutDashboard, Users, Settings, Activity, CalendarHeart,
-  Tags, Menu, X, ShieldCheck, LogOut, Globe, User,
-  Sparkles, CheckSquare, Eye, Loader2, Home, Clock, BarChart3, HelpCircle
+  Menu, X, LogOut, Globe, Sparkles, Loader2, Home, Settings,
+  HelpCircle, Plus, LayoutGrid, CheckSquare, Users, Clock, LayoutDashboard
 } from 'lucide-react';
 import { cn } from './lib/utils';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
-import { CareRadarProvider } from './contexts/CareRadarContext';
+import { CareRadarProvider, useCareRadar } from './contexts/CareRadarContext';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { TourProvider, useTour } from './tour/TourProvider';
 import TourPrompt from './tour/TourPrompt';
 import TourOverlay from './tour/TourOverlay';
 
+const HomeLauncher = lazy(() => import('./pages/HomeLauncher'));
+const HelpAndTour = lazy(() => import('./pages/HelpAndTour'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Contacts = lazy(() => import('./pages/Contacts'));
 const ContactProfile = lazy(() => import('./pages/ContactProfile'));
@@ -95,59 +100,55 @@ function HeaderTourButton() {
   );
 }
 
-function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+function Sidebar({
+  isOpen,
+  onClose,
+  badgeCounts,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  badgeCounts: { care: number; reports: number; voice: number };
+}) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, logout, isAdmin, isResponsible, isCoordinator, hasPermission, featureFlags } = useAuth();
+  const { user, logout, featureFlags } = useAuth();
 
-  const myTrackLink = {
-    href: '/my-track',
-    label: 'My Dawah Track | আমার দাওয়াহ ট্র্যাক',
-    icon: CheckSquare,
-    badge: 'NEW',
-  };
+  if (!user) return null;
 
-  // Navigation Links based on role
-  const adminLinks: Array<{ href: string; label: string; icon: any; badge?: string }> = [
-    { href: '/', label: 'My Dawah Priority', icon: LayoutDashboard },
-    { href: '/monitoring', label: 'Monitoring | মনিটরিং', icon: Eye },
-    { href: '/ai-dashboard', label: 'AI Dawah Center', icon: Sparkles },
-    ...(featureFlags.featureMyDawahTrack ? [myTrackLink] : []),
-    { href: '/my-dashboard', label: 'আমার ড্যাশবোর্ড', icon: User },
-    { href: '/contacts', label: 'Dawah Members', icon: Users },
-    { href: '/categories', label: 'Brother Categories', icon: Tags },
-    { href: '/activities', label: 'Regular Dawah Activity', icon: CalendarHeart },
-    { href: '/analytics', label: 'Growth Analytics', icon: Activity },
-    { href: '/admin/accounts', label: 'মেম্বার অ্যাকাউন্টস', icon: ShieldCheck },
-  ];
-
-  const responsibleLinks: Array<{ href: string; label: string; icon: any; badge?: string }> = [
-    { href: '/', label: 'My Dawah Priority', icon: LayoutDashboard },
-    { href: '/monitoring', label: 'Monitoring | মনিটরিং', icon: Eye },
-    ...(hasPermission('useVoiceUpdate') ? [{ href: '/ai-dashboard', label: 'AI Dawah Center', icon: Sparkles }] : []),
-    ...(featureFlags.featureMyDawahTrack ? [myTrackLink] : []),
-    { href: '/my-dashboard', label: 'আমার ড্যাশবোর্ড', icon: User },
-    { href: '/contacts', label: 'Dawah Members', icon: Users },
-    { href: '/categories', label: 'Brother Categories', icon: Tags },
-    { href: '/activities', label: 'Regular Dawah Activity', icon: CalendarHeart },
-    { href: '/analytics', label: 'Growth Analytics', icon: Activity },
-  ];
-
-  const memberLinks: Array<{ href: string; label: string; icon: any; badge?: string }> = [
-    { href: '/', label: 'Home | হোম', icon: Home },
-    ...(featureFlags.featureMyDawahTrack ? [{ href: '/my-track', label: 'My Dawah Track', icon: CheckSquare }] : []),
-    { href: '/my-time', label: 'My Time | সময়', icon: Clock },
-    { href: '/my-reports', label: 'My Reports | রিপোর্ট', icon: BarChart3 },
-    { href: '/my-dashboard', label: 'My Profile | প্রোফাইল', icon: User },
-    { href: '/my-settings', label: 'Settings | সেটিংস', icon: Settings },
-    { href: '/ai-dashboard', label: 'AI ভয়েস সেন্টার', icon: Sparkles },
-  ];
-
-  const links = isAdmin ? adminLinks : isResponsible ? responsibleLinks : memberLinks;
+  const { main, footer } = getSidebarMenuItems({
+    role: user.role,
+    permissions: user.permissions,
+    featureFlags,
+  });
 
   const handleLogout = () => {
     logout();
     navigate('/login');
+  };
+
+  const renderBadge = (badgeType?: 'care' | 'voice' | 'reports') => {
+    if (!badgeType) return null;
+    const count =
+      badgeType === 'care'
+        ? badgeCounts.care
+        : badgeType === 'voice'
+        ? badgeCounts.voice
+        : badgeCounts.reports;
+    if (!count || count <= 0) return null;
+    return (
+      <span className="px-1.5 py-0.5 rounded-full bg-bad-soft border border-bad-line text-bad-text text-[10px] font-bold tabular-nums shrink-0">
+        {toBanglaDigits(count)}
+      </span>
+    );
+  };
+
+  const isMenuActive = (itemRoute: string) => {
+    if (itemRoute === '/') return location.pathname === '/';
+    const [basePath, queryStr] = itemRoute.split('?');
+    if (queryStr) {
+      return location.pathname === basePath && location.search === `?${queryStr}`;
+    }
+    return location.pathname === basePath || location.pathname.startsWith(`${basePath}/`);
   };
 
   return (
@@ -165,126 +166,134 @@ function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) 
         )}
       >
         {/* Brand Header */}
-        <div className="p-5 border-b border-line-1 flex flex-col items-center justify-center relative">
+        <div className="p-4 border-b border-line-1 flex flex-col items-center justify-center relative">
           <button
             type="button"
             onClick={onClose}
-            className="absolute top-4 right-4 p-2 text-muted hover:text-text lg:hidden rounded-lg hover:bg-surface-1"
+            className="absolute top-3.5 right-3.5 p-2 text-muted hover:text-text lg:hidden rounded-lg hover:bg-surface-1"
+            aria-label="মেনু বন্ধ করুন"
           >
             <X className="w-5 h-5" />
           </button>
-          <BrandLogo size="md" className="mb-2" />
-          <h2 className="text-base font-serif italic tracking-tight text-text leading-tight text-center">
+          <BrandLogo size="md" className="mb-1.5" />
+          <h2 className="text-sm font-serif italic tracking-tight text-text leading-tight text-center">
             Kotbari Dawah Movement
           </h2>
-          <p className="eyebrow mt-1 text-[9px] text-muted">Dawah Tracking Portal</p>
+          <p className="eyebrow mt-0.5 text-[9px] text-muted">কোটবাড়ি দাওয়াহ পোর্টাল</p>
         </div>
 
         {/* User Card inside Sidebar */}
-        {user && (
-          <div className="p-3 mx-3 mt-3 rounded-2xl glass-2">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-accent/30 to-accent-deep/10 border border-accent/35 flex items-center justify-center text-accent-strong font-bold text-sm shrink-0">
-                {user.contact?.name ? user.contact.name.charAt(0) : user.username.charAt(0).toUpperCase()}
+        <div className="p-3 mx-3 mt-3 rounded-2xl glass-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-accent/30 to-accent-deep/10 border border-accent/35 flex items-center justify-center text-accent-strong font-bold text-sm shrink-0">
+              {user.contact?.name ? user.contact.name.charAt(0) : user.username.charAt(0).toUpperCase()}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold text-text truncate">
+                {user.contact?.name || user.username}
               </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-semibold text-text truncate">
-                  {user.contact?.name || user.username}
-                </div>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium border ${
-                      user.role === 'admin'
-                        ? 'bg-accent/15 text-accent-strong border-accent/30'
-                        : user.role === 'responsible'
-                        ? 'bg-soon/15 text-soon border-soon/30'
-                        : 'bg-surface-2 text-text border-line-2'
-                    }`}
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium border ${
+                    user.role === 'admin'
+                      ? 'bg-accent/15 text-accent-strong border-accent/30'
+                      : user.role === 'responsible'
+                      ? 'bg-soon/15 text-soon border-soon/30'
+                      : 'bg-surface-2 text-text border-line-2'
+                  }`}
+                >
+                  {user.role === 'admin' ? 'অ্যাডমিন' : user.role === 'responsible' ? 'দায়িত্বশীল' : 'সদস্য'}
+                </span>
+                {user.isPublic && (
+                  <Link
+                    to={`/p/${user.shareSlug || user.username}`}
+                    target="_blank"
+                    className="text-[10px] text-accent hover:underline flex items-center gap-0.5"
+                    title="পাবলিক প্রোফাইল প্রিভিউ"
                   >
-                    {user.role === 'admin' ? 'Admin' : user.role === 'responsible' ? 'দায়িত্বশীল' : 'Member'}
-                  </span>
-                  {user.isPublic && (
-                    <Link
-                      to={`/p/${user.shareSlug || user.username}`}
-                      target="_blank"
-                      className="text-[10px] text-accent hover:underline flex items-center gap-0.5"
-                      title="পাবলিক প্রোফাইল প্রিভিউ"
-                    >
-                      <Globe className="w-2.5 h-2.5" />
-                      Public
-                    </Link>
-                  )}
-                </div>
+                    <Globe className="w-2.5 h-2.5" />
+                    Public
+                  </Link>
+                )}
               </div>
             </div>
           </div>
-        )}
+        </div>
 
-        {/* Navigation Links */}
+        {/* Navigation Links from menuConfig */}
         <nav data-tour="sidebar-nav" className="flex-1 p-3 space-y-1 overflow-y-auto mt-1">
-          {links.map((link) => {
-            const Icon = link.icon;
-            const isActive =
-              location.pathname === link.href ||
-              (link.href !== '/' && location.pathname.startsWith(link.href));
-
+          {main.map((item) => {
+            const active = isMenuActive(item.route);
             return (
               <Link
-                key={link.href}
-                to={link.href}
+                key={item.id}
+                to={item.route}
                 onClick={onClose}
+                title={item.englishTooltip}
+                data-menu-id={item.id}
                 className={cn(
-                  "relative flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all",
-                  isActive
+                  "relative flex items-center justify-between gap-2 px-3 py-2 rounded-xl transition-all",
+                  active
                     ? "bg-gradient-to-r from-accent/18 to-accent/5 text-text border border-accent/30 shadow-[0_6px_18px_rgba(52,211,153,0.12)]"
                     : "text-muted hover:bg-surface-1 hover:text-text border border-transparent"
                 )}
               >
-                {isActive && (
+                {active && (
                   <span
-                    className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-accent shadow-[0_0_10px_var(--accent)]"
+                    className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-accent"
                     aria-hidden="true"
                   />
                 )}
-                <div className="flex items-center space-x-3 min-w-0">
-                  <Icon className={cn("w-4 h-4 shrink-0", isActive ? "text-accent" : "text-muted")} />
-                  <span className="truncate">{link.label}</span>
-                </div>
-                {link.badge && (
-                  <span className="px-1.5 py-0.5 rounded-md bg-accent/20 border border-accent/40 text-accent-strong text-[9px] font-mono shrink-0">
-                    {link.badge}
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <span className={cn("mt-0.5 shrink-0", active ? "text-accent" : "text-muted")}>
+                    {renderMenuIcon(item.iconName, "w-4 h-4")}
                   </span>
-                )}
+                  <div className="min-w-0">
+                    <div className={cn("text-xs font-semibold truncate", active ? "text-text" : "text-text/90")}>
+                      {item.titleBn}
+                    </div>
+                    <div className="text-[10px] text-muted truncate leading-tight mt-0.5">
+                      {item.actionSubtitleBn}
+                    </div>
+                  </div>
+                </div>
+                {renderBadge(item.badgeType)}
               </Link>
             );
           })}
         </nav>
 
-        {/* Bottom Section: Settings & Logout */}
+        {/* Bottom Section: Footer Menu Items & Logout */}
         <div className="p-3 border-t border-line-1 bg-surface-2 space-y-1">
-          {isAdmin && (
-            <Link
-              to="/settings"
-              onClick={onClose}
-              className={cn(
-                "relative flex items-center space-x-3 px-3.5 py-2 rounded-xl text-xs transition-all",
-                location.pathname === '/settings'
-                  ? "text-text bg-accent/15 border border-accent/30"
-                  : "text-muted hover:text-text hover:bg-surface-1 border border-transparent"
-              )}
-            >
-              <Settings className="w-4 h-4" />
-              <span className="font-medium">System Settings</span>
-            </Link>
-          )}
+          {footer.map((item) => {
+            const active = isMenuActive(item.route);
+            return (
+              <Link
+                key={item.id}
+                to={item.route}
+                onClick={onClose}
+                title={item.englishTooltip}
+                data-menu-id={item.id}
+                className={cn(
+                  "relative flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-all",
+                  active
+                    ? "text-text bg-accent/15 border border-accent/30"
+                    : "text-muted hover:text-text hover:bg-surface-1 border border-transparent"
+                )}
+              >
+                {renderMenuIcon(item.iconName, "w-4 h-4 shrink-0")}
+                <span className="font-medium truncate">{item.titleBn}</span>
+              </Link>
+            );
+          })}
 
           <button
             type="button"
             onClick={handleLogout}
-            className="flex items-center space-x-3 px-3.5 py-2 rounded-xl text-xs transition-all w-full text-bad hover:text-bad-text hover:bg-bad-soft border border-transparent hover:border-bad-line"
+            className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-all w-full text-bad hover:text-bad-text hover:bg-bad-soft border border-transparent hover:border-bad-line cursor-pointer"
           >
-            <LogOut className="w-4 h-4" />
-            <span className="font-medium">লগআউট (Sign Out)</span>
+            <LogOut className="w-4 h-4 shrink-0" />
+            <span className="font-medium">লগআউট</span>
           </button>
         </div>
       </aside>
@@ -292,65 +301,81 @@ function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) 
   );
 }
 
-function ProtectedLayout() {
+function ProtectedShellInner() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [mobileLauncherOpen, setMobileLauncherOpen] = useState(false);
+  const [mobileQuickAddOpen, setMobileQuickAddOpen] = useState(false);
+  const [badgeCounts, setBadgeCounts] = useState({ care: 0, reports: 0, voice: 0 });
+
   const location = useLocation();
-  const { user, loading, isAdmin, isCoordinator, hasPermission } = useAuth();
+  const { user, isAdmin, isCoordinator, hasPermission } = useAuth();
+  const { stats: careStats } = useCareRadar();
 
   useEffect(() => {
     setIsMobileMenuOpen(false);
+    setMobileLauncherOpen(false);
+    setMobileQuickAddOpen(false);
     window.scrollTo(0, 0);
-  }, [location.pathname]);
+  }, [location.pathname, location.search]);
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-bg flex items-center justify-center text-muted relative">
-        <ForestBackdrop />
-        <div className="glass px-5 py-3.5 rounded-2xl flex items-center gap-3 relative z-10">
-          <div className="w-4 h-4 border-2 border-accent border-t-transparent rounded-full animate-spin" />
-          <span className="text-xs font-medium text-text">লোড হচ্ছে...</span>
-        </div>
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (!user || !isCoordinator) return;
+    const loadCounts = async () => {
+      try {
+        const res = await apiFetch('/api/portal/home-summary');
+        if (res.ok) {
+          const data = await res.json();
+          setBadgeCounts({
+            care: (data.urgentCareCount ?? 0) + (data.soonCareCount ?? 0),
+            reports: data.newReportsTodayCount ?? 0,
+            voice: data.pendingVoiceReviewsCount ?? 0,
+          });
+        }
+      } catch {
+        // ignore
+      }
+    };
+    loadCounts();
+    window.addEventListener('voice-data-mutated', loadCounts);
+    return () => window.removeEventListener('voice-data-mutated', loadCounts);
+  }, [user, isCoordinator, careStats.urgent, careStats.soon]);
 
-  if (!user) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
-  }
+  if (!user) return null;
 
   const canAiCenter = isAdmin || user.role === 'member' || hasPermission('useVoiceUpdate');
 
   return (
-    <CareRadarProvider>
-      <TourProvider onSetMobileMenuOpen={setIsMobileMenuOpen}>
+    <TourProvider onSetMobileMenuOpen={setIsMobileMenuOpen}>
       <div className="min-h-screen flex flex-col text-text font-sans relative">
         <ForestBackdrop />
 
         <div className="flex flex-1 relative z-10">
-          <Sidebar isOpen={isMobileMenuOpen} onClose={() => setIsMobileMenuOpen(false)} />
+          <Sidebar
+            isOpen={isMobileMenuOpen}
+            onClose={() => setIsMobileMenuOpen(false)}
+            badgeCounts={badgeCounts}
+          />
 
           <div className="flex-1 lg:pl-[280px] flex flex-col min-w-0">
-            {/* Floating Glass Top Header with Global Search Bar & Care Radar Bell */}
-            <div className="sticky top-0 z-30 px-4 sm:px-6 md:px-8 pt-3 sm:pt-4 no-print">
-              <header className="glass rounded-[20px] flex items-center justify-between gap-3 px-3.5 sm:px-5 py-2.5 max-w-6xl mx-auto">
-                <div className="flex items-center gap-2.5 shrink-0 lg:hidden">
+            {/* Floating Glass Top Header with ⌘K Search, Permanent + নতুন যোগ করুন & Tools */}
+            <div className="sticky top-0 z-30 px-3 sm:px-6 md:px-8 pt-3 sm:pt-4 no-print">
+              <header className="glass rounded-[20px] flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 py-2.5 max-w-6xl mx-auto">
+                <div className="flex items-center gap-2 shrink-0 lg:hidden">
                   <button
                     type="button"
                     onClick={() => setIsMobileMenuOpen(true)}
-                    className="p-2 -ml-1 text-text rounded-xl hover:bg-surface-2 transition-colors"
-                    aria-label="Open menu"
+                    className="min-w-[44px] min-h-[44px] -ml-1 text-text rounded-xl hover:bg-surface-2 transition-colors flex items-center justify-center"
+                    aria-label="মেনু খুলুন"
                   >
                     <Menu className="w-5 h-5" />
                   </button>
-                  <span className="font-serif italic text-accent-strong font-medium text-base whitespace-nowrap truncate max-w-[120px] sm:max-w-none">
-                    {user.contact?.name || 'দাওয়াহ মুভমেন্ট'}
-                  </span>
                 </div>
 
-                <div className="flex-1 flex items-center justify-end lg:justify-between gap-3 min-w-0">
+                <div className="flex-1 flex items-center justify-end lg:justify-between gap-2 sm:gap-3 min-w-0">
                   <GlobalSearchBar />
 
-                  <div data-tour="header-tools" className="flex items-center gap-2 shrink-0 text-xs">
+                  <div data-tour="header-tools" className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-xs">
+                    <QuickAddMenu />
                     <HeaderTourButton />
                     <ThemeSwitcher />
                     {isCoordinator && <TopCareRadarDropdown />}
@@ -358,39 +383,30 @@ function ProtectedLayout() {
                     {canAiCenter && (
                       <Link
                         to="/ai-dashboard"
-                        className="hidden md:flex whitespace-nowrap shrink-0 px-3 py-1.5 rounded-full bg-accent/14 hover:bg-accent/22 border border-accent/35 text-accent-strong font-medium items-center gap-1.5 transition-all"
+                        className="hidden xl:flex whitespace-nowrap shrink-0 px-3 py-1.5 rounded-full bg-accent/14 hover:bg-accent/22 border border-accent/35 text-accent-strong font-medium items-center gap-1.5 transition-all"
                       >
                         <Sparkles className="w-3.5 h-3.5 text-accent" />
-                        <span>AI Center</span>
+                        <span>ভয়েস ও এআই</span>
                       </Link>
                     )}
 
-                    {!isCoordinator && (
-                      <Link
-                        to="/my-settings"
-                        className="lg:hidden p-2 rounded-xl text-muted hover:text-text hover:bg-surface-2 transition-colors"
-                        aria-label="Settings"
-                      >
-                        <Settings className="w-4 h-4" />
-                      </Link>
-                    )}
-
-                    <span className="hidden xl:inline whitespace-nowrap shrink-0 text-muted font-medium">
-                      {user.contact?.name || user.username} · {user.role === 'admin' ? 'Admin' : user.role === 'responsible' ? 'দায়িত্বশীল' : 'Member'}
+                    <span className="hidden 2xl:inline whitespace-nowrap shrink-0 text-muted font-medium">
+                      {user.contact?.name || user.username} · {user.role === 'admin' ? 'অ্যাডমিন' : user.role === 'responsible' ? 'দায়িত্বশীল' : 'সদস্য'}
                     </span>
                   </div>
                 </div>
               </header>
             </div>
 
-            <main className={cn("flex-1 px-4 sm:px-6 md:px-8 py-5 sm:py-6 flex flex-col min-w-0 overflow-x-hidden", !isCoordinator && "pb-20 lg:pb-6")}>
+            <main className="flex-1 px-4 sm:px-6 md:px-8 py-5 sm:py-6 pb-24 lg:pb-8 flex flex-col min-w-0 overflow-x-hidden">
               <div className="flex-1 w-full max-w-6xl mx-auto">
                 <FirstLoginThemePrompt />
                 <Suspense fallback={<PageFallback />}>
                   <Routes>
-                    {/* Member Landing defaults to MemberHome; Admin/Responsible gets Priority Dashboard */}
-                    <Route path="/" element={isCoordinator ? <Dashboard /> : <MemberHome />} />
+                    <Route path="/" element={<HomeLauncher />} />
+                    <Route path="/today" element={isCoordinator ? <Dashboard /> : <Navigate to="/my-track" replace />} />
                     <Route path="/home" element={<MemberHome />} />
+                    <Route path="/help" element={<HelpAndTour />} />
                     <Route path="/my-track" element={<MyDawahTrack />} />
                     <Route path="/my-time" element={<MyTime />} />
                     <Route path="/my-reports" element={<MyDawahTrack initialTab="weekly" />} />
@@ -413,41 +429,77 @@ function ProtectedLayout() {
           </div>
         </div>
 
-        {/* Fixed Compact Mobile Bottom Navigation for Member Role (<= 60px height) */}
-        {!isCoordinator && (
-          <nav
-            data-tour="mobile-bottom-nav"
-            aria-label="Member mobile navigation"
-            className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-[58px] bg-bg/92 backdrop-blur-xl border-t border-line-1 px-1.5 flex items-center justify-around no-print"
+        {/* Compact Mobile Bottom Navigation for ALL roles (<= 60px height) with Center Floating + Button */}
+        <nav
+          data-tour="mobile-bottom-nav"
+          aria-label="মোবাইল নেভিগেশন"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-[58px] bg-bg/95 backdrop-blur-xl border-t border-line-1 px-1 flex items-center justify-around no-print"
+        >
+          <Link
+            to="/"
+            className={cn(
+              "min-w-[54px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 transition-colors",
+              location.pathname === '/' ? "text-accent" : "text-muted hover:text-text"
+            )}
           >
-            {[
-              { href: '/', label: 'Home', icon: Home },
-              { href: '/my-track', label: 'Track', icon: CheckSquare },
-              { href: '/my-time', label: 'Time', icon: Clock },
-              { href: '/my-reports', label: 'Reports', icon: BarChart3 },
-              { href: '/my-dashboard', label: 'Profile', icon: User },
-            ].map((tab) => {
-              const Icon = tab.icon;
-              const active =
-                tab.href === '/'
-                  ? location.pathname === '/' || location.pathname === '/home'
-                  : location.pathname.startsWith(tab.href);
-              return (
-                <Link
-                  key={tab.href}
-                  to={tab.href}
-                  className={cn(
-                    "min-w-[56px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-2 transition-colors",
-                    active ? "text-accent" : "text-muted hover:text-text"
-                  )}
-                >
-                  <Icon className="w-4 h-4" />
-                  <span className="text-[10px] font-medium leading-none">{tab.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
-        )}
+            <Home className="w-4 h-4" />
+            <span className="text-[10px] font-medium leading-none">হোম</span>
+          </Link>
+
+          <Link
+            to={isCoordinator ? '/today' : '/my-track'}
+            className={cn(
+              "min-w-[54px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 transition-colors",
+              (isCoordinator ? location.pathname === '/today' : location.pathname.startsWith('/my-track'))
+                ? "text-accent"
+                : "text-muted hover:text-text"
+            )}
+          >
+            {isCoordinator ? <LayoutDashboard className="w-4 h-4" /> : <CheckSquare className="w-4 h-4" />}
+            <span className="text-[10px] font-medium leading-none">
+              {isCoordinator ? 'আজকের কাজ' : 'আমার আমল'}
+            </span>
+          </Link>
+
+          <button
+            type="button"
+            onClick={() => setMobileQuickAddOpen(true)}
+            aria-label="দ্রুত নতুন যোগ করুন"
+            className="-mt-4 w-12 h-12 rounded-full bg-accent text-bg hover:bg-accent-strong shadow-lg flex items-center justify-center border-2 border-bg cursor-pointer shrink-0"
+          >
+            <Plus className="w-5 h-5" />
+          </button>
+
+          <Link
+            to={isCoordinator ? '/contacts' : '/my-time'}
+            className={cn(
+              "min-w-[54px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 transition-colors",
+              (isCoordinator ? location.pathname.startsWith('/contacts') : location.pathname.startsWith('/my-time'))
+                ? "text-accent"
+                : "text-muted hover:text-text"
+            )}
+          >
+            {isCoordinator ? <Users className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
+            <span className="text-[10px] font-medium leading-none">
+              {isCoordinator ? 'সদস্য' : 'আমার সময়'}
+            </span>
+          </Link>
+
+          <button
+            type="button"
+            onClick={() => setMobileLauncherOpen(true)}
+            className={cn(
+              "min-w-[54px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 transition-colors cursor-pointer",
+              mobileLauncherOpen ? "text-accent" : "text-muted hover:text-text"
+            )}
+          >
+            <LayoutGrid className="w-4 h-4" />
+            <span className="text-[10px] font-medium leading-none">আরও</span>
+          </button>
+        </nav>
+
+        <MobileQuickAddSheet open={mobileQuickAddOpen} onClose={() => setMobileQuickAddOpen(false)} />
+        <MobileLauncherSheet open={mobileLauncherOpen} onClose={() => setMobileLauncherOpen(false)} />
 
         {/* Care Plan Drawer, In-App Usage Tracker, Voice Command Center & Multi-turn Gemini Dawah Assistant */}
         <PortalUsageTracker />
@@ -457,7 +509,33 @@ function ProtectedLayout() {
         <TourPrompt />
         <TourOverlay />
       </div>
-      </TourProvider>
+    </TourProvider>
+  );
+}
+
+function ProtectedLayout() {
+  const location = useLocation();
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-bg flex items-center justify-center text-muted relative">
+        <ForestBackdrop />
+        <div className="glass px-5 py-3.5 rounded-2xl flex items-center gap-3 relative z-10">
+          <div className="w-4 h-4 border-2 border-accent border-t-transparent rounded-full animate-spin" />
+          <span className="text-xs font-medium text-text">লোড হচ্ছে...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  return (
+    <CareRadarProvider>
+      <ProtectedShellInner />
     </CareRadarProvider>
   );
 }

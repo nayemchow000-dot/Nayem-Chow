@@ -1,6 +1,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, AreaChart, Area } from 'recharts';
 import { useThemePalette } from '../contexts/ThemeContext';
+import PageChrome from '../components/PageChrome';
 
 const growthData = [
   { name: 'Week 1', score: 32, engagement: 20 },
@@ -43,6 +44,7 @@ export default function Analytics() {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500 pb-12">
+      <PageChrome />
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <div className="eyebrow text-accent mb-1">GROWTH INSIGHTS</div>

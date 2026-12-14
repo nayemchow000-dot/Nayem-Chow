@@ -36,6 +36,7 @@ import { apiFetch } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useThemePalette } from '../contexts/ThemeContext';
 import { isTourDemoActive, emitTourPracticeAction } from '../tour/demoInterceptor';
+import PageChrome from '../components/PageChrome';
 import {
   TrackerItem,
   MemberDailyReport,
@@ -458,6 +459,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-12">
+      <PageChrome />
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print">
         <div>
@@ -473,6 +475,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
         <div className="flex flex-wrap items-center gap-2.5">
           <Button
             type="button"
+            data-tour="my-track-voice-btn"
             onClick={() => setVoiceTrackOpen(true)}
             className="gap-2 text-xs"
           >
@@ -683,12 +686,13 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="pt-4 space-y-2.5">
-                  {amalItems.map((item) => {
+                  {amalItems.map((item, idx) => {
                     const checked = Boolean(checkedMap[item.key]);
                     const mins = itemMinutesMap[item.key] || null;
                     return (
                       <div
                         key={item.id}
+                        data-tour={idx === 0 ? 'member-checklist-item' : undefined}
                         className={`p-2.5 sm:p-3 rounded-2xl border flex items-center justify-between gap-2.5 transition-all ${
                           checked
                             ? 'bg-accent/14 border-accent/40 text-text'
@@ -811,6 +815,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                 <Button
                   type="button"
                   variant="outline"
+                  data-tour="member-skip-btn"
                   disabled={submittingReport}
                   onClick={() => handleSubmitReport('skipped')}
                   className="gap-1.5 text-xs"
@@ -820,6 +825,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
                 </Button>
                 <Button
                   type="button"
+                  data-tour="member-submit-btn"
                   disabled={submittingReport}
                   onClick={() => handleSubmitReport('submitted')}
                   className="gap-1.5 text-xs"
@@ -837,7 +843,8 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
       {/* TAB 2 & 3: WEEKLY / MONTHLY & PRINTABLE PDF */}
       {/* ========================================== */}
       {(activeTab === 'weekly' || activeTab === 'monthly') && (
-        <div data-tour="track-reports-view" className="space-y-5">
+        <div data-tour="my-reports-section" className="space-y-5">
+          <div data-tour="track-reports-view" className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3 no-print">
             <div>
               <h2 className="text-lg font-semibold text-text">
@@ -974,6 +981,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
               </div>
             </>
           )}
+          </div>
         </div>
       )}
 
@@ -1227,6 +1235,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
       {/* TAB 7: PRIVACY & MONITORING CONSENT */}
       {/* ========================================== */}
       {activeTab === 'privacy' && (
+        <div data-tour="privacy-sharing-panel">
         <div data-tour="privacy-consent-card" className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-7 space-y-4">
             <Card>
@@ -1407,6 +1416,7 @@ export default function MyDawahTrack({ initialTab }: { initialTab?: TrackTab } =
               </CardContent>
             </Card>
           </div>
+        </div>
         </div>
       )}
 

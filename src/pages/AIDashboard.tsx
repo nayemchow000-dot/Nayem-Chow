@@ -23,6 +23,7 @@ import {
 import { apiFetch } from '../lib/api';
 import { AiVoiceEntry, CustomCategory, STAGES } from '../types';
 import VoiceDawahModal from '../components/VoiceDawahModal';
+import PageChrome from '../components/PageChrome';
 
 interface DashboardPayload {
   recentlyUpdatedVoice: Array<AiVoiceEntry & { memberName: string; memberStage: number }>;
@@ -99,6 +100,7 @@ export default function AIDashboard() {
 
   return (
     <div className="space-y-6 pb-12">
+      <PageChrome />
       {/* Header */}
       <div data-tour="ai-center-header" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>

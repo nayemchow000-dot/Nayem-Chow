@@ -185,6 +185,7 @@ export interface MemberAccount extends PrivacySettings {
   assignedContactIds?: string[];
   themePreference?: 'forest' | 'ivory' | 'orchid' | 'auto' | null;
   textScale?: 'sm' | 'md' | 'lg' | null;
+  askTourOnLogin?: boolean;
 }
 
 export interface PublicProfileData {
@@ -383,5 +384,30 @@ export interface PortalSettings {
   careNoContactUrgentDays: number;
   careStalledStageDays: number;
 }
+
+export type TourStatus = 'completed' | 'skipped' | 'in_progress';
+
+export interface TourProgressRecord {
+  id: string;
+  accountId: string;
+  tourId: string;
+  version: number;
+  lastStep: number;
+  status: TourStatus;
+  completedAt?: string | null;
+  openCount: number;
+  updatedAt: string;
+}
+
+export interface AdminTourStats {
+  totalAccounts: number;
+  completedCount: number;
+  inProgressCount: number;
+  skippedCount: number;
+  notStartedCount: number;
+  completionRatePct: number;
+  byRole: Record<UserRole, { total: number; completed: number }>;
+}
+
 
 

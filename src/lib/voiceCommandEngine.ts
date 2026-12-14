@@ -54,6 +54,7 @@ import { STAGES } from "../types";
 
 export const NAV_TARGET_ROUTES: Record<string, string> = {
   dashboard: "/",
+  today: "/today",
   contacts: "/contacts",
   categories: "/categories",
   activities: "/activities",
@@ -67,11 +68,13 @@ export const NAV_TARGET_ROUTES: Record<string, string> = {
   my_settings: "/my-settings",
   settings: "/settings",
   admin_accounts: "/admin/accounts",
+  help: "/help",
 };
 
 const navigateSchema = z.object({
   target: z.enum([
     "dashboard",
+    "today",
     "contacts",
     "categories",
     "activities",
@@ -85,6 +88,7 @@ const navigateSchema = z.object({
     "my_settings",
     "settings",
     "admin_accounts",
+    "help",
   ]),
 });
 
@@ -171,6 +175,10 @@ const emptySchema = z.object({});
 
 const refuseDeleteSchema = z.object({
   targetDescription: z.string().trim().max(200).optional().nullable(),
+});
+
+const tourControlSchema = z.object({
+  action: z.enum(["start", "next", "prev", "skip"]),
 });
 
 // ==========================================
@@ -390,15 +398,27 @@ const VOICE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
       },
     },
   },
+  {
+    name: "tour_control",
+    description: "Start, advance, rewind, or skip the interactive app guided tour ('ট্যুর শুরু করো', 'পরের ধাপ', 'আগের ধাপ', 'ট্যুর বাদ দাও').",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        action: { type: Type.STRING, enum: ["start", "next", "prev", "skip"] },
+      },
+      required: ["action"],
+    },
+  },
 ];
 
 export interface VoiceClientAction {
-  type: "navigate" | "set_theme" | "open_voice_observation" | "refresh_data";
+  type: "navigate" | "set_theme" | "open_voice_observation" | "refresh_data" | "tour_control";
   route?: string;
   theme?: "forest" | "ivory" | "orchid" | "auto" | "dark" | "light" | "toggle";
   contactId?: string;
   contactName?: string;
   noteText?: string;
+  tourAction?: "start" | "next" | "prev" | "skip";
 }
 
 export interface VoiceCommandResponse {
@@ -425,6 +445,7 @@ export interface VoiceCommandResponse {
 const MEMBER_ALLOWED_INTENTS = new Set([
   "navigate_page",
   "set_theme",
+  "tour_control",
   "my_track_log_items",
   "my_track_submit_or_skip",
   "my_track_add_note",
@@ -441,7 +462,8 @@ const MEMBER_ALLOWED_NAV_TARGETS = new Set([
   "my_dashboard",
   "my_settings",
   "ai_dashboard",
-  "dashboard", // redirects cleanly to MemberHome /
+  "dashboard", // MemberHome Launcher on /
+  "help",
 ]);
 
 function buildHelpReply(role: ResolvedAuthUser["role"]): string {
@@ -486,6 +508,23 @@ function deterministicIntentFallback(text: string): {
 
   if (isExplicitDeleteCommand(raw)) {
     return { intent: "refuse_delete", args: { targetDescription: raw }, confidence: 0.99 };
+  }
+
+  if (/(?:ট্যুর|গাইড|walkthrough|tour)\s*(?:শুরু|চালু|দেখাও|খোলো|start)/i.test(raw) || /^ট্যুর শুরু/i.test(raw)) {
+    return { intent: "tour_control", args: { action: "start" }, confidence: 0.96 };
+  }
+  if (/^(?:পরের\s*ধাপ|পরবর্তী\s*ধাপ|next\s*step)/i.test(raw) || /ট্যুর.*পরের/i.test(raw)) {
+    return { intent: "tour_control", args: { action: "next" }, confidence: 0.95 };
+  }
+  if (/^(?:আগের\s*ধাপ|পূর্ববর্তী\s*ধাপ|prev(?:ious)?\s*step)/i.test(raw) || /ট্যুর.*আগের/i.test(raw)) {
+    return { intent: "tour_control", args: { action: "prev" }, confidence: 0.95 };
+  }
+  if (/(?:ট্যুর|গাইড)\s*(?:বাদ|বন্ধ|শেষ|স্কিপ|skip|stop|close)/i.test(raw)) {
+    return { intent: "tour_control", args: { action: "skip" }, confidence: 0.95 };
+  }
+
+  if (/(?:সাহায্য|হেল্প|ট্যুর)\s*(?:পেজ|পাতা).*(?:যাও|খোলো|দেখাও)/i.test(raw)) {
+    return { intent: "navigate_page", args: { target: "help" }, confidence: 0.92 };
   }
 
   if (/কী কী বলতে|কি কি বলতে|কি বলতে|কী বলতে|help|সাহায্য|হেল্প|command/i.test(raw)) {
@@ -632,9 +671,10 @@ function deterministicIntentFallback(text: string): {
   }
 
   // Navigation patterns
-  if (/যাও|খোলো|খুলে|দেখাও|ওপেন|open|go to|পেজ|ড্যাশবোর্ড|সেটিংস|তালিকা|রিপোর্ট/i.test(raw)) {
-    if (/প্রাইভেসি|my settings/i.test(raw)) return { intent: "navigate_page", args: { target: "my_settings" }, confidence: 0.9 };
+  if (/যাও|খোলো|খুলে|দেখাও|ওপেন|open|go to|পেজ|ড্যাশবোর্ড|লঞ্চার|সেটিংস|তালিকা|রিপোর্ট/i.test(raw)) {
+    if (/প্রাইভেসি|গোপনীয়তা|শেয়ারিং|my settings/i.test(raw)) return { intent: "navigate_page", args: { target: "my_settings" }, confidence: 0.9 };
     if (/সেটিংস|settings/i.test(raw)) return { intent: "navigate_page", args: { target: "settings" }, confidence: 0.9 };
+    if (/সাহায্য|হেল্প|help/i.test(raw)) return { intent: "navigate_page", args: { target: "help" }, confidence: 0.9 };
     if (/মনিটরিং|monitoring/i.test(raw)) return { intent: "navigate_page", args: { target: "monitoring" }, confidence: 0.9 };
     if (/আমার.*ট্র্যাক|দাওয়াহ\s*ট্র্যাক|my track|ট্র্যাকার/i.test(raw)) return { intent: "navigate_page", args: { target: "my_track" }, confidence: 0.9 };
     if (/আমার.*রিপোর্ট|my report/i.test(raw)) return { intent: "navigate_page", args: { target: "my_reports" }, confidence: 0.9 };
@@ -643,8 +683,9 @@ function deterministicIntentFallback(text: string): {
     if (/ক্যাটাগরি|categories/i.test(raw)) return { intent: "navigate_page", args: { target: "categories" }, confidence: 0.88 };
     if (/কার্যক্রম|অ্যাক্টিভিটি|activities/i.test(raw)) return { intent: "navigate_page", args: { target: "activities" }, confidence: 0.88 };
     if (/এআই|ai center|ভয়েস সেন্টার|ai ড্যাশবোর্ড/i.test(raw)) return { intent: "navigate_page", args: { target: "ai_dashboard" }, confidence: 0.88 };
-    if (/সদস্য তালিকা|মেম্বার তালিকা|সব সদস্য|contacts/i.test(raw)) return { intent: "navigate_page", args: { target: "contacts" }, confidence: 0.9 };
-    if (/হোম|ড্যাশবোর্ড|প্রায়োরিটি|dashboard/i.test(raw)) return { intent: "navigate_page", args: { target: "dashboard" }, confidence: 0.88 };
+    if (/সদস্য তালিকা|মেম্বার তালিকা|সব সদস্য|সদস্য ও পরিচিতজন|contacts/i.test(raw)) return { intent: "navigate_page", args: { target: "contacts" }, confidence: 0.9 };
+    if (/আজকের\s*কাজ|প্রায়োরিটি|priority|today/i.test(raw)) return { intent: "navigate_page", args: { target: "today" }, confidence: 0.9 };
+    if (/হোম|লঞ্চার|ড্যাশবোর্ড|dashboard/i.test(raw)) return { intent: "navigate_page", args: { target: "dashboard" }, confidence: 0.88 };
     if (/অ্যাকাউন্ট|accounts/i.test(raw)) return { intent: "navigate_page", args: { target: "admin_accounts" }, confidence: 0.88 };
   }
 
@@ -942,6 +983,40 @@ export async function processVoiceCommand(params: {
         status: "executed",
         needsConfirmation: false,
         spokenReply: reply,
+        latencyMs,
+      };
+    }
+
+    // 1b. TOUR CONTROL
+    if (intent === "tour_control") {
+      const valid = tourControlSchema.safeParse(args);
+      const tourAction = valid.success ? valid.data.action : "start";
+      const replyMap: Record<string, string> = {
+        start: "অ্যাপের গাইডেড ট্যুর শুরু করছি।",
+        next: "ট্যুরের পরের ধাপে যাচ্ছি।",
+        prev: "ট্যুরের আগের ধাপে যাচ্ছি।",
+        skip: "ট্যুর বন্ধ করা হয়েছে।",
+      };
+      const latencyMs = Date.now() - startedAt;
+      const logId = await writeVoiceLog({
+        user: params.user,
+        transcript,
+        intent,
+        entities: { tourAction },
+        confidence,
+        status: "executed",
+        latencyMs,
+      });
+      return {
+        logId,
+        transcript,
+        intent,
+        entities: { tourAction },
+        confidence,
+        status: "executed",
+        needsConfirmation: false,
+        spokenReply: replyMap[tourAction] || "ট্যুর নির্দেশ কার্যকর করা হয়েছে।",
+        clientAction: { type: "tour_control", tourAction },
         latencyMs,
       };
     }

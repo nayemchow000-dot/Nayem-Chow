@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router';
 import { useAuth } from '../contexts/AuthContext';
 import {
   ShieldCheck, Lock, Globe,
@@ -6,8 +7,10 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { Contact, MemberPermissions, UserRole } from '../types';
+import PageChrome from '../components/PageChrome';
 
 export default function AdminAccounts() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { token } = useAuth();
   const [accounts, setAccounts] = useState<any[]>([]);
   const [contactsList, setContactsList] = useState<Contact[]>([]);
@@ -65,6 +68,15 @@ export default function AdminAccounts() {
   useEffect(() => {
     fetchAll();
   }, [token]);
+
+  useEffect(() => {
+    if (searchParams.get('action') === 'new') {
+      setShowCreateModal(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('action');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -175,6 +187,13 @@ export default function AdminAccounts() {
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
+      <PageChrome
+        onPageAction={(actionId) => {
+          if (actionId === 'new_account') {
+            setShowCreateModal(true);
+          }
+        }}
+      />
       {/* Header & Stats */}
       <div data-tour="admin-accounts-header" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>

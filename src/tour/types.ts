@@ -1,6 +1,7 @@
 import { MemberPermissions } from '../types';
 
 export type TourMode = 'watch' | 'practice';
+export type TourType = 'member' | 'coordinator' | 'whats_new';
 
 export interface TourPracticalConfig {
   /** Event key emitted via emitTourPracticeAction(actionKey) when completed */
@@ -14,6 +15,12 @@ export interface TourStep {
   title: string;
   description: string;
   actionHint: string;
+  /** Optional custom Bengali sentence for TTS ("শুনুন" button) */
+  ttsTextBn?: string;
+  /** Canonical item id in src/lib/menuConfig.ts used by Tour Health Check */
+  menuConfigId?: string;
+  /** Tour version in which this step was introduced */
+  versionAdded?: number;
   /** Optional route to navigate to; '__FIRST_CONTACT__' resolves first visible contact dynamically */
   route?: string;
   /** Primary target CSS selector (usually `[data-tour="..."]`) */

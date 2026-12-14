@@ -17,6 +17,9 @@ interface CareRadarContextType {
   summaries: Record<string, MemberCareSummary>;
   tasks: Array<CareTask & { memberName?: string; memberPhone?: string | null; memberArea?: string | null }>;
   drawerContactId: string | null;
+  quickRadarOpen: boolean;
+  setQuickRadarOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  openQuickRadar: () => void;
   openDrawer: (contactId: string) => void;
   closeDrawer: () => void;
   refreshRadar: () => Promise<void>;
@@ -29,6 +32,9 @@ const CareRadarContext = createContext<CareRadarContextType>({
   summaries: {},
   tasks: [],
   drawerContactId: null,
+  quickRadarOpen: false,
+  setQuickRadarOpen: () => {},
+  openQuickRadar: () => {},
   openDrawer: () => {},
   closeDrawer: () => {},
   refreshRadar: async () => {},
@@ -43,6 +49,7 @@ export function CareRadarProvider({ children }: { children: React.ReactNode }) {
   const [summaries, setSummaries] = useState<Record<string, MemberCareSummary>>({});
   const [tasks, setTasks] = useState<any[]>([]);
   const [drawerContactId, setDrawerContactId] = useState<string | null>(null);
+  const [quickRadarOpen, setQuickRadarOpen] = useState(false);
 
   const refreshRadar = useCallback(async () => {
     if (!enabled) return;
@@ -87,6 +94,12 @@ export function CareRadarProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('voice-data-mutated', handler);
   }, [enabled, refreshRadar]);
 
+  const openQuickRadar = useCallback(() => {
+    if (!enabled) return;
+    setQuickRadarOpen(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [enabled]);
+
   return (
     <CareRadarContext.Provider
       value={{
@@ -96,6 +109,9 @@ export function CareRadarProvider({ children }: { children: React.ReactNode }) {
         summaries,
         tasks,
         drawerContactId,
+        quickRadarOpen,
+        setQuickRadarOpen,
+        openQuickRadar,
         openDrawer: (contactId: string) => setDrawerContactId(contactId),
         closeDrawer: () => setDrawerContactId(null),
         refreshRadar,

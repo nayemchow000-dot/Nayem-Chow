@@ -44,7 +44,9 @@ import ScreenTimeComparisonCard, {
   getScreenTimeSourceLabelBn,
 } from '../components/ScreenTimeComparisonCard';
 
-export default function MemberHome() {
+import PageChrome from '../components/PageChrome';
+
+export default function MemberHome({ compactLauncherMode = false }: { compactLauncherMode?: boolean }) {
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const [overview, setOverview] = useState<any>(null);
@@ -245,6 +247,8 @@ export default function MemberHome() {
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-8">
+      {!compactLauncherMode && <PageChrome />}
+      {!compactLauncherMode && (
       <div data-tour="member-home-overview" className="space-y-6">
         {/* Greeting & Dhaka Date Banner */}
         <div className="glass rounded-[24px] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -363,6 +367,7 @@ export default function MemberHome() {
           </div>
         )}
       </div>
+      )}
 
       {!(loading && !overview) && (
         <>
@@ -397,12 +402,13 @@ export default function MemberHome() {
                 </Link>
               </CardHeader>
               <CardContent className="pt-4 space-y-2">
-                {trackerItems.slice(0, 8).map((item) => {
+                {trackerItems.slice(0, 8).map((item, idx) => {
                   const checked = Boolean(checkedMap[item.key]);
                   const mins = itemMinutesMap[item.key] || null;
                   return (
                     <div
                       key={item.id}
+                      data-tour={idx === 0 ? 'member-checklist-item' : undefined}
                       className={`p-2.5 sm:p-3 rounded-2xl border flex items-center justify-between gap-2.5 transition-all ${
                         checked
                           ? 'bg-accent/12 border-accent/35 text-text'
@@ -452,6 +458,7 @@ export default function MemberHome() {
                   <Button
                     type="button"
                     size="sm"
+                    data-tour="member-submit-btn"
                     disabled={submitting}
                     onClick={handleQuickSubmitReport}
                     className="gap-1.5 text-xs min-h-[40px]"

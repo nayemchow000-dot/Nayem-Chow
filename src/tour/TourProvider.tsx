@@ -11,9 +11,9 @@ import { useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { apiFetch } from '../lib/api';
-import { TourMode, TourStep } from './types';
-import { MEMBER_TOUR_STEPS } from './steps.member';
-import { COORDINATOR_TOUR_STEPS } from './steps.coordinator';
+import { TourMode, TourStep, TourType } from './types';
+import { TourProgressRecord, TourStatus } from '../types';
+import { getTourStepsForAuth, TOUR_VERSION } from '../lib/tours';
 import {
   setTourDemoState,
   onTourPracticeAction,
@@ -37,28 +37,50 @@ export function clearTourPromptSessionFlags(): void {
   }
 }
 
+export type StartTourOptions =
+  | TourMode
+  | {
+      practice?: boolean;
+      fromBeginning?: boolean;
+      startIndex?: number;
+    };
+
 interface TourContextValue {
   isTourActive: boolean;
   isTourDemo: boolean;
   promptVisible: boolean;
   mode: TourMode;
+  activeTourId: TourType;
   steps: TourStep[];
   currentStepIndex: number;
   currentStep: TourStep | null;
   targetElement: HTMLElement | null;
   resolvingTarget: boolean;
   stepCompleted: boolean;
+  primaryProgress: TourProgressRecord | null;
+  hasPausedTour: boolean;
+  hasWhatsNew: boolean;
+  askTourOnLogin: boolean;
   setMode: (mode: TourMode) => void;
-  startTour: (chosenMode?: TourMode) => void;
-  dismissPrompt: () => void;
+  startTour: (opts?: StartTourOptions) => void;
+  resumeTour: (practice?: boolean) => void;
+  startWhatsNewTour: (practice?: boolean) => void;
+  resetTourProgress: () => Promise<void>;
+  dismissPrompt: (markSkipped?: boolean) => void;
   nextStep: () => void;
   prevStep: () => void;
   skipStep: () => void;
-  endTour: (goHome?: boolean) => void;
+  pauseAndExitTour: () => void;
+  endTour: (goHome?: boolean, completed?: boolean) => void;
   restartTour: () => void;
 }
 
 const TourContext = createContext<TourContextValue | undefined>(undefined);
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 
 function isElementVisible(el: HTMLElement | null): el is HTMLElement {
   if (!el) return false;
@@ -84,14 +106,22 @@ export function TourProvider({
   children: React.ReactNode;
   onSetMobileMenuOpen: (open: boolean) => void;
 }) {
-  const { user, isAdmin, isCoordinator, hasPermission, featureFlags } = useAuth();
+  const { user, isCoordinator, featureFlags } = useAuth();
   const { needsFirstLoginPrompt } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
 
   const [promptDismissed, setPromptDismissed] = useState(true);
+  const [progressLoaded, setProgressLoaded] = useState(false);
+  const [progressRecords, setProgressRecords] = useState<TourProgressRecord[]>([]);
+  const [askTourOnLogin, setAskTourOnLogin] = useState<boolean>(true);
+  const [latestVersion, setLatestVersion] = useState<number>(TOUR_VERSION);
+
   const [isTourActive, setIsTourActive] = useState(false);
   const [mode, setMode] = useState<TourMode>('watch');
+  const [activeTourId, setActiveTourId] = useState<TourType>(
+    isCoordinator ? 'coordinator' : 'member'
+  );
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [targetElement, setTargetElement] = useState<HTMLElement | null>(null);
   const [resolvingTarget, setResolvingTarget] = useState(false);
@@ -101,42 +131,95 @@ export function TourProvider({
   const directionRef = useRef<'next' | 'prev'>('next');
   const autoAdvanceTimerRef = useRef<number | null>(null);
 
+  const primaryTourId: TourType = isCoordinator ? 'coordinator' : 'member';
   const sessionKey = user ? `${PROMPT_SEEN_PREFIX}${user.id}` : '';
 
-  // Check per-session prompt visibility whenever user changes
+  const primaryProgress = useMemo(() => {
+    return progressRecords.find((r) => r.tourId === primaryTourId) || null;
+  }, [progressRecords, primaryTourId]);
+
+  const whatsNewProgress = useMemo(() => {
+    return progressRecords.find((r) => r.tourId === 'whats_new') || null;
+  }, [progressRecords]);
+
+  const hasPausedTour = Boolean(
+    primaryProgress &&
+      primaryProgress.status === 'in_progress' &&
+      (primaryProgress.lastStep || 0) > 0
+  );
+
+  const hasWhatsNew = Boolean(
+    latestVersion > 1 &&
+      (!whatsNewProgress || (whatsNewProgress.version || 0) < latestVersion) &&
+      (!primaryProgress ||
+        primaryProgress.status === 'completed' ||
+        primaryProgress.status === 'skipped' ||
+        (primaryProgress.version || 1) < latestVersion)
+  );
+
+  // Sync session prompt dismissal + load server progress on user login
   useEffect(() => {
     if (!user || !sessionKey) {
       setPromptDismissed(true);
+      setProgressRecords([]);
+      setProgressLoaded(false);
+      setAskTourOnLogin(true);
       return;
     }
+
+    let seen = false;
     try {
-      const seen = sessionStorage.getItem(sessionKey) === '1';
-      setPromptDismissed(seen);
+      seen = sessionStorage.getItem(sessionKey) === '1';
     } catch {
-      setPromptDismissed(false);
+      seen = false;
     }
-  }, [user, sessionKey]);
+    setPromptDismissed(seen);
+    setAskTourOnLogin(user.askTourOnLogin ?? true);
 
-  // Build role-filtered steps dynamically
+    let cancelled = false;
+    apiFetch('/api/tour/progress')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        if (typeof data.askTourOnLogin === 'boolean') {
+          setAskTourOnLogin(data.askTourOnLogin);
+        }
+        if (typeof data.latestVersion === 'number') {
+          setLatestVersion(data.latestVersion);
+        }
+        if (Array.isArray(data.progress)) {
+          setProgressRecords(data.progress);
+        }
+        setProgressLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) setProgressLoaded(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, user?.askTourOnLogin, sessionKey]);
+
+  const authCtx = useMemo(
+    () =>
+      user
+        ? {
+            role: user.role,
+            permissions: user.permissions,
+            featureFlags,
+          }
+        : null,
+    [user, featureFlags]
+  );
+
   const steps = useMemo<TourStep[]>(() => {
-    if (!user) return [];
-    const base = isCoordinator ? COORDINATOR_TOUR_STEPS : MEMBER_TOUR_STEPS;
-    const canAiCenter = isAdmin || user.role === 'member' || hasPermission('useVoiceUpdate');
-
-    return base.filter((step) => {
-      if (step.requiresAdmin && !isAdmin) return false;
-      if (step.requiresCoordinator && !isCoordinator) return false;
-      if (step.requiresPermission && !hasPermission(step.requiresPermission)) return false;
-      if (step.requiresAiCenter && !canAiCenter) return false;
-      if (step.requiresFeature === 'featureMyDawahTrack' && !featureFlags.featureMyDawahTrack) {
-        return false;
-      }
-      if (step.requiresFeature === 'featureCareRadar' && !featureFlags.featureCareRadar) {
-        return false;
-      }
-      return true;
-    });
-  }, [user, isCoordinator, isAdmin, hasPermission, featureFlags]);
+    if (!authCtx) return [];
+    return getTourStepsForAuth(
+      authCtx,
+      activeTourId === 'whats_new' ? 'whats_new' : 'primary'
+    );
+  }, [authCtx, activeTourId]);
 
   const currentStep = isTourActive ? steps[currentStepIndex] ?? null : null;
 
@@ -167,6 +250,39 @@ export function TourProvider({
     };
   }, [isTourActive, isCoordinator, firstContactId]);
 
+  const saveProgress = useCallback(
+    async (payload: {
+      tourId: TourType;
+      lastStep?: number;
+      status?: TourStatus;
+      incrementOpen?: boolean;
+    }) => {
+      if (!user) return;
+      try {
+        const res = await apiFetch('/api/tour/progress', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tourId: payload.tourId,
+            version: TOUR_VERSION,
+            lastStep: payload.lastStep,
+            status: payload.status,
+            incrementOpen: payload.incrementOpen,
+          }),
+        });
+        if (res.ok) {
+          const json = await res.json();
+          if (Array.isArray(json.progress)) {
+            setProgressRecords(json.progress);
+          }
+        }
+      } catch {
+        // ignore background progress save failure
+      }
+    },
+    [user]
+  );
+
   const markPromptSeen = useCallback(() => {
     setPromptDismissed(true);
     if (sessionKey) {
@@ -178,15 +294,28 @@ export function TourProvider({
     }
   }, [sessionKey]);
 
-  const dismissPrompt = useCallback(() => {
-    markPromptSeen();
-  }, [markPromptSeen]);
+  const dismissPrompt = useCallback(
+    (markSkipped = false) => {
+      markPromptSeen();
+      if (markSkipped && primaryProgress?.status !== 'completed') {
+        void saveProgress({
+          tourId: primaryTourId,
+          lastStep: primaryProgress?.lastStep ?? 0,
+          status: 'skipped',
+        });
+      }
+    },
+    [markPromptSeen, primaryProgress, primaryTourId, saveProgress]
+  );
 
-  const endTour = useCallback(
+  const closeTourOverlay = useCallback(
     (goHome = false) => {
       if (autoAdvanceTimerRef.current) {
         window.clearTimeout(autoAdvanceTimerRef.current);
         autoAdvanceTimerRef.current = null;
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
       }
       setTourDemoState(false, false);
       setIsTourActive(false);
@@ -194,7 +323,6 @@ export function TourProvider({
       setResolvingTarget(false);
       setStepCompleted(false);
       onSetMobileMenuOpen(false);
-      // Reload clean real server data after simulated demo actions
       window.dispatchEvent(new CustomEvent('voice-data-mutated'));
       if (goHome && location.pathname !== '/') {
         navigate('/');
@@ -203,24 +331,147 @@ export function TourProvider({
     [location.pathname, navigate, onSetMobileMenuOpen]
   );
 
+  const endTour = useCallback(
+    (goHome = false, completedFlag?: boolean) => {
+      const isDone =
+        completedFlag ??
+        Boolean(currentStep?.isOutro || currentStepIndex >= Math.max(0, steps.length - 1));
+      const tourToSave = activeTourId;
+      const existing = progressRecords.find((r) => r.tourId === tourToSave);
+
+      if (isDone) {
+        void saveProgress({
+          tourId: tourToSave,
+          lastStep: Math.max(0, steps.length - 1),
+          status: 'completed',
+        });
+      } else if (existing?.status !== 'completed') {
+        void saveProgress({
+          tourId: tourToSave,
+          lastStep: currentStepIndex,
+          status: 'skipped',
+        });
+      }
+      closeTourOverlay(goHome);
+    },
+    [
+      activeTourId,
+      closeTourOverlay,
+      currentStep?.isOutro,
+      currentStepIndex,
+      progressRecords,
+      saveProgress,
+      steps.length,
+    ]
+  );
+
+  const pauseAndExitTour = useCallback(() => {
+    void saveProgress({
+      tourId: activeTourId,
+      lastStep: currentStepIndex,
+      status: 'in_progress',
+    });
+    closeTourOverlay(false);
+  }, [activeTourId, closeTourOverlay, currentStepIndex, saveProgress]);
+
   const startTour = useCallback(
-    (chosenMode?: TourMode) => {
+    (opts?: StartTourOptions) => {
       markPromptSeen();
-      if (chosenMode) setMode(chosenMode);
+      let chosenMode: TourMode = 'watch';
+      let startIdx = 0;
+
+      if (typeof opts === 'string') {
+        chosenMode = opts;
+      } else if (opts && typeof opts === 'object') {
+        chosenMode = opts.practice ? 'practice' : 'watch';
+        if (typeof opts.startIndex === 'number') {
+          startIdx = Math.max(0, opts.startIndex);
+        } else if (!opts.fromBeginning && hasPausedTour && primaryProgress) {
+          startIdx = Math.max(0, primaryProgress.lastStep || 0);
+        }
+      }
+
+      setActiveTourId(primaryTourId);
+      setMode(chosenMode);
+      directionRef.current = 'next';
+      setStepCompleted(false);
+      setCurrentStepIndex(startIdx);
+      setIsTourActive(true);
+      void saveProgress({
+        tourId: primaryTourId,
+        lastStep: startIdx,
+        status: 'in_progress',
+        incrementOpen: true,
+      });
+    },
+    [hasPausedTour, markPromptSeen, primaryProgress, primaryTourId, saveProgress]
+  );
+
+  const resumeTour = useCallback(
+    (practice = false) => {
+      markPromptSeen();
+      const idx = Math.max(0, primaryProgress?.lastStep ?? 0);
+      setActiveTourId(primaryTourId);
+      setMode(practice ? 'practice' : 'watch');
+      directionRef.current = 'next';
+      setStepCompleted(false);
+      setCurrentStepIndex(idx);
+      setIsTourActive(true);
+      void saveProgress({
+        tourId: primaryTourId,
+        lastStep: idx,
+        status: 'in_progress',
+        incrementOpen: true,
+      });
+    },
+    [markPromptSeen, primaryProgress?.lastStep, primaryTourId, saveProgress]
+  );
+
+  const startWhatsNewTour = useCallback(
+    (practice = false) => {
+      markPromptSeen();
+      setActiveTourId('whats_new');
+      setMode(practice ? 'practice' : 'watch');
       directionRef.current = 'next';
       setStepCompleted(false);
       setCurrentStepIndex(0);
       setIsTourActive(true);
+      void saveProgress({
+        tourId: 'whats_new',
+        lastStep: 0,
+        status: 'in_progress',
+        incrementOpen: true,
+      });
     },
-    [markPromptSeen]
+    [markPromptSeen, saveProgress]
   );
+
+  const resetTourProgress = useCallback(async () => {
+    try {
+      if (sessionKey) sessionStorage.removeItem(sessionKey);
+    } catch {
+      // ignore
+    }
+    setPromptDismissed(false);
+    await saveProgress({
+      tourId: primaryTourId,
+      lastStep: 0,
+      status: 'in_progress',
+    });
+  }, [primaryTourId, saveProgress, sessionKey]);
 
   const restartTour = useCallback(() => {
     directionRef.current = 'next';
     setStepCompleted(false);
     setCurrentStepIndex(0);
     setIsTourActive(true);
-  }, []);
+    void saveProgress({
+      tourId: activeTourId,
+      lastStep: 0,
+      status: 'in_progress',
+      incrementOpen: true,
+    });
+  }, [activeTourId, saveProgress]);
 
   const advanceBy = useCallback(
     (delta: 1 | -1) => {
@@ -231,20 +482,21 @@ export function TourProvider({
       directionRef.current = delta > 0 ? 'next' : 'prev';
       setStepCompleted(false);
       setCurrentStepIndex((idx) => {
-        const nextIdx = idx + delta;
-        if (nextIdx >= steps.length) {
-          return steps.length - 1;
-        }
-        if (nextIdx < 0) return 0;
+        const nextIdx = Math.min(Math.max(0, idx + delta), Math.max(0, steps.length - 1));
+        void saveProgress({
+          tourId: activeTourId,
+          lastStep: nextIdx,
+          status: 'in_progress',
+        });
         return nextIdx;
       });
     },
-    [steps.length]
+    [activeTourId, saveProgress, steps.length]
   );
 
   const nextStep = useCallback(() => {
     if (currentStepIndex >= steps.length - 1) {
-      endTour(true);
+      endTour(true, true);
       return;
     }
     advanceBy(1);
@@ -256,11 +508,29 @@ export function TourProvider({
 
   const skipStep = useCallback(() => {
     if (currentStepIndex >= steps.length - 1) {
-      endTour(true);
+      endTour(true, true);
       return;
     }
     advanceBy(1);
   }, [advanceBy, currentStepIndex, endTour, steps.length]);
+
+  // Voice command tour controller listener
+  useEffect(() => {
+    const onVoiceTourControl = (e: Event) => {
+      const action = (e as CustomEvent<string>).detail;
+      if (action === 'start') {
+        startTour({ fromBeginning: true });
+      } else if (action === 'next' && isTourActive) {
+        nextStep();
+      } else if (action === 'prev' && isTourActive) {
+        prevStep();
+      } else if (action === 'skip' && isTourActive) {
+        endTour(false, false);
+      }
+    };
+    window.addEventListener('kotbari-tour-control', onVoiceTourControl);
+    return () => window.removeEventListener('kotbari-tour-control', onVoiceTourControl);
+  }, [endTour, isTourActive, nextStep, prevStep, startTour]);
 
   // Step navigation, mobile drawer sync & target DOM resolution
   useEffect(() => {
@@ -285,12 +555,10 @@ export function TourProvider({
     let targetRoute = currentStep.route;
     if (targetRoute === '__FIRST_CONTACT__') {
       if (firstContactId === undefined) {
-        // Wait until firstContactId loads
         setResolvingTarget(true);
         return;
       }
       if (!firstContactId) {
-        // No contacts exist — skip this step gracefully
         advanceBy(directionRef.current === 'prev' ? -1 : 1);
         return;
       }
@@ -303,7 +571,6 @@ export function TourProvider({
 
     const selector = resolveSelectorForViewport(currentStep);
     if (!selector) {
-      // Intro / Outro card without DOM target
       setTargetElement(null);
       setResolvingTarget(false);
       return;
@@ -311,6 +578,8 @@ export function TourProvider({
 
     setResolvingTarget(true);
     setTargetElement(null);
+
+    const scrollBehaviour: ScrollBehavior = prefersReducedMotion() ? 'auto' : 'smooth';
 
     const tryFind = (): HTMLElement | null => {
       const candidate = document.querySelector(selector) as HTMLElement | null;
@@ -321,7 +590,7 @@ export function TourProvider({
     if (immediate) {
       setTargetElement(immediate);
       setResolvingTarget(false);
-      immediate.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+      immediate.scrollIntoView({ behavior: scrollBehaviour, block: 'center', inline: 'nearest' });
       return;
     }
 
@@ -333,7 +602,7 @@ export function TourProvider({
         window.clearTimeout(timeoutId);
         setTargetElement(found);
         setResolvingTarget(false);
-        found.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+        found.scrollIntoView({ behavior: scrollBehaviour, block: 'center', inline: 'nearest' });
       }
     });
 
@@ -353,18 +622,19 @@ export function TourProvider({
         window.clearTimeout(timeoutId);
         setTargetElement(found);
         setResolvingTarget(false);
-        found.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+        found.scrollIntoView({ behavior: scrollBehaviour, block: 'center', inline: 'nearest' });
       }
     }, 140);
 
-    // Timeout after 2.6s -> skip missing / disabled step cleanly
+    // Timeout after 2.6s -> log warning & skip missing / disabled step cleanly
     const timeoutId = window.setTimeout(() => {
       if (cancelled) return;
       observer.disconnect();
       window.clearInterval(pollInterval);
       setResolvingTarget(false);
+      console.warn('[Tour] Target not found, skipping:', currentStep.id, selector);
       if (currentStepIndex >= steps.length - 1) {
-        endTour(false);
+        endTour(false, true);
       } else {
         advanceBy(directionRef.current === 'prev' ? -1 : 1);
       }
@@ -418,16 +688,13 @@ export function TourProvider({
     return unsub;
   }, [isTourActive, mode, currentStep, advanceBy]);
 
-  // Keyboard shortcuts while tour is active: ArrowRight, ArrowLeft, Escape
+  // Keyboard shortcuts while tour is active: ArrowRight, ArrowLeft (Escape is handled in TourOverlay for mid-tour pause confirmation)
   useEffect(() => {
     if (!isTourActive) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
       const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select';
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        endTour(false);
-      } else if (!isTyping && e.key === 'ArrowRight') {
+      if (!isTyping && e.key === 'ArrowRight') {
         e.preventDefault();
         nextStep();
       } else if (!isTyping && e.key === 'ArrowLeft') {
@@ -437,28 +704,50 @@ export function TourProvider({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isTourActive, endTour, nextStep, prevStep]);
+  }, [isTourActive, nextStep, prevStep]);
+
+  const shouldOfferTourOnLogin =
+    askTourOnLogin &&
+    progressLoaded &&
+    (!primaryProgress ||
+      primaryProgress.status !== 'completed' ||
+      (primaryProgress.version || 1) < latestVersion ||
+      hasPausedTour ||
+      hasWhatsNew);
 
   const promptVisible =
-    Boolean(user) && !promptDismissed && !needsFirstLoginPrompt && !isTourActive;
+    Boolean(user) &&
+    shouldOfferTourOnLogin &&
+    !promptDismissed &&
+    !needsFirstLoginPrompt &&
+    !isTourActive;
 
   const value: TourContextValue = {
     isTourActive,
     isTourDemo: isTourActive,
     promptVisible,
     mode,
+    activeTourId,
     steps,
     currentStepIndex,
     currentStep,
     targetElement,
     resolvingTarget,
     stepCompleted,
+    primaryProgress,
+    hasPausedTour,
+    hasWhatsNew,
+    askTourOnLogin,
     setMode,
     startTour,
+    resumeTour,
+    startWhatsNewTour,
+    resetTourProgress,
     dismissPrompt,
     nextStep,
     prevStep,
     skipStep,
+    pauseAndExitTour,
     endTour,
     restartTour,
   };

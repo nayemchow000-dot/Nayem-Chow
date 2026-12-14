@@ -33,6 +33,7 @@ import { apiFetch } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useCareRadar } from '../contexts/CareRadarContext';
 import VoiceDawahModal from '../components/VoiceDawahModal';
+import PageChrome from '../components/PageChrome';
 import CareRadarBell from '../components/CareRadarBell';
 import {
   ArrowLeft,
@@ -359,6 +360,7 @@ export default function ContactProfile() {
 
   return (
     <div className="space-y-6 pb-12">
+      <PageChrome extraBreadcrumb={contact?.name} />
       {/* Member Header */}
       <div className="flex flex-col md:flex-row md:items-center gap-4">
         <div className="flex items-start gap-3 flex-1 min-w-0">

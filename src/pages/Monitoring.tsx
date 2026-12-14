@@ -15,6 +15,7 @@ import { apiFetch } from '../lib/api';
 import { Button, Card, CardContent, CardHeader, CardTitle } from '../components/ui';
 import CareRadarBell from '../components/CareRadarBell';
 import { formatMinutesCompactBn, formatMinutesBn, toBanglaDigits } from '../lib/dhakaTime';
+import PageChrome from '../components/PageChrome';
 
 export default function Monitoring() {
   const [loading, setLoading] = useState(true);
@@ -67,6 +68,7 @@ export default function Monitoring() {
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
+      <PageChrome />
       <div data-tour="monitoring-overview" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print">
         <div>
           <div className="eyebrow text-accent mb-1">CONSENT-BASED MONITORING</div>

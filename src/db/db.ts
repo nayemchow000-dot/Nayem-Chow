@@ -302,6 +302,19 @@ export const ensureAiTables = async () => {
       updated_at timestamp NOT NULL DEFAULT now()
     )`,
     `CREATE UNIQUE INDEX IF NOT EXISTS usage_sessions_acc_date_idx ON usage_sessions(member_account_id, session_date)`,
+    `ALTER TABLE member_accounts ADD COLUMN IF NOT EXISTS ask_tour_on_login boolean NOT NULL DEFAULT true`,
+    `CREATE TABLE IF NOT EXISTS tour_progress (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      account_id uuid NOT NULL REFERENCES member_accounts(id) ON DELETE CASCADE,
+      tour_id text NOT NULL,
+      version integer NOT NULL DEFAULT 1,
+      last_step integer NOT NULL DEFAULT 0,
+      status text NOT NULL DEFAULT 'in_progress',
+      completed_at timestamp,
+      open_count integer NOT NULL DEFAULT 0,
+      updated_at timestamp NOT NULL DEFAULT now()
+    )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS tour_progress_account_tour_idx ON tour_progress(account_id, tour_id)`,
   ];
 
   for (const sql of statements) {

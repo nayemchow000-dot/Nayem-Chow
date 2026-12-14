@@ -3,14 +3,65 @@
  * When `isTourDemoActive()` is true:
  *  - Mutating requests (POST, PUT, PATCH, DELETE) through `apiFetch` are intercepted
  *    before touching the network/database and return simulated 200 JSON responses.
- *  - `PortalUsageTracker` pauses heartbeat increments.
- *  - Floating Voice & Chatbot simulate safe Bengali demo responses without mic or Gemini calls.
+ *  - Exception: `/api/auth/login`, `/api/auth/register`, and `/api/tour/progress`
+ *    pass through so tour progress persistence works even mid-tour.
+ *  - Every intercepted mutation is appended to an inspectable proof log displayed on `/help`.
  */
 
 let tourDemoActive = false;
 let tourPracticeActive = false;
 
+export interface TourInterceptLogEntry {
+  id: string;
+  method: string;
+  path: string;
+  summary: string;
+  timestamp: string;
+}
+
+const MAX_INTERCEPT_LOG = 50;
+let interceptLog: TourInterceptLogEntry[] = [];
+
 const practiceListeners = new Set<(actionKey: string) => void>();
+const interceptLogListeners = new Set<() => void>();
+
+function notifyInterceptLogListeners() {
+  interceptLogListeners.forEach((cb) => {
+    try {
+      cb();
+    } catch {
+      // ignore
+    }
+  });
+}
+
+function recordIntercept(method: string, path: string, summary: string) {
+  const entry: TourInterceptLogEntry = {
+    id: `int-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    method,
+    path,
+    summary,
+    timestamp: new Date().toISOString(),
+  };
+  interceptLog = [entry, ...interceptLog].slice(0, MAX_INTERCEPT_LOG);
+  notifyInterceptLogListeners();
+}
+
+export function getTourPracticeInterceptLog(): TourInterceptLogEntry[] {
+  return [...interceptLog];
+}
+
+export function clearTourPracticeInterceptLog(): void {
+  interceptLog = [];
+  notifyInterceptLogListeners();
+}
+
+export function onTourInterceptLogChange(cb: () => void): () => void {
+  interceptLogListeners.add(cb);
+  return () => {
+    interceptLogListeners.delete(cb);
+  };
+}
 
 export function isTourDemoActive(): boolean {
   return tourDemoActive;
@@ -71,13 +122,18 @@ export async function interceptTourDemoMutation(
     return null;
   }
 
-  // Never alter auth/login/logout endpoints
-  if (urlStr.startsWith('/api/auth/login') || urlStr.startsWith('/api/auth/register')) {
+  const path = urlStr.split('?')[0];
+
+  // Never block auth or tour progress persistence
+  if (
+    path.startsWith('/api/auth/login') ||
+    path.startsWith('/api/auth/register') ||
+    path === '/api/tour/progress'
+  ) {
     return null;
   }
 
   const body = parseBodySafe(init?.body);
-  const path = urlStr.split('?')[0];
 
   // 1. Member Daily Track toggle / time update
   if (path === '/api/my-track/today' && upper === 'PUT') {
@@ -89,6 +145,13 @@ export async function interceptTourDemoMutation(
     if (!hasMinutes) {
       emitTourPracticeAction('my-track-item');
     }
+    recordIntercept(
+      upper,
+      path,
+      hasMinutes
+        ? 'দৈনিক আমল ও সময় আপডেট প্র্যাকটিস মোডে নিরাপদে আটকে রাখা হয়েছে'
+        : 'আমল চেকলিস্ট টিক প্র্যাকটিস মোডে নিরাপদে আটকে রাখা হয়েছে'
+    );
     return jsonResponse({
       demo: true,
       report: {
@@ -106,6 +169,11 @@ export async function interceptTourDemoMutation(
   // 2. Member Daily Report Submit
   if (path === '/api/my-track/report/submit' && upper === 'POST') {
     emitTourPracticeAction('my-track-submit');
+    recordIntercept(
+      upper,
+      path,
+      'দৈনিক রিপোর্ট জমা অনুরোধ প্র্যাকটিস মোডে আটকে রাখা হয়েছে (আসল রিপোর্ট অপরিবর্তিত)'
+    );
     return jsonResponse({
       demo: true,
       report: {
@@ -124,6 +192,11 @@ export async function interceptTourDemoMutation(
   // 3. Screen Time manual save / goal change
   if (path === '/api/my-time/screen-time' && upper === 'PUT') {
     emitTourPracticeAction('screen-time-save');
+    recordIntercept(
+      upper,
+      path,
+      `স্ক্রিন টাইম (${Number(body.minutes) || 0} মিনিট) সেভ প্র্যাকটিস মোডে আটকে রাখা হয়েছে`
+    );
     return jsonResponse({
       demo: true,
       record: {
@@ -137,12 +210,18 @@ export async function interceptTourDemoMutation(
 
   if (path === '/api/my-time/goal' && upper === 'PUT') {
     emitTourPracticeAction('screen-time-goal');
+    recordIntercept(upper, path, 'দৈনিক লক্ষ্য পরিবর্তন প্র্যাকটিস মোডে আটকে রাখা হয়েছে');
     return jsonResponse({ demo: true, dailyGoalMinutes: Number(body.dailyGoalMinutes) || 120 });
   }
 
   // 4. Sharing / Monitoring consent toggles
   if (path === '/api/my-track/sharing' && upper === 'PUT') {
     emitTourPracticeAction('sharing-toggle');
+    recordIntercept(
+      upper,
+      path,
+      'গোপনীয়তা ও মনিটরিং সুইচ পরিবর্তন প্র্যাকটিস মোডে নিরাপদে আটকে রাখা হয়েছে'
+    );
     return jsonResponse({
       demo: true,
       settings: { ...body },
@@ -152,12 +231,14 @@ export async function interceptTourDemoMutation(
   // 5. Salah log toggle
   if (/^\/api\/contacts\/[^/]+\/salah$/.test(path) && upper === 'POST') {
     emitTourPracticeAction('salah-toggle');
+    recordIntercept(upper, path, 'সালাহ ট্র্যাকিং আপডেট প্র্যাকটিস মোডে আটকে রাখা হয়েছে');
     return jsonResponse({ demo: true, ok: true });
   }
 
   // 6. Voice Command Center (demo simulation without real Gemini / DB writes)
   if (path === '/api/voice/command' && upper === 'POST') {
     emitTourPracticeAction('voice-command-demo');
+    recordIntercept(upper, path, 'ভয়েস কমান্ড অনুরোধ প্র্যাকটিস মোডে সিমুলেট করা হয়েছে');
     return jsonResponse({
       logId: `demo-voice-${Date.now()}`,
       transcript: body.transcript || 'ডেমো ভয়েস কমান্ড',
@@ -176,6 +257,7 @@ export async function interceptTourDemoMutation(
 
   if (path === '/api/voice/command/confirm' && upper === 'POST') {
     emitTourPracticeAction('voice-command-demo');
+    recordIntercept(upper, path, 'ভয়েস কমান্ড কনফার্ম প্র্যাকটিস মোডে আটকে রাখা হয়েছে');
     return jsonResponse({
       logId: body.logId || 'demo-voice',
       transcript: 'নিশ্চিতকৃত ডেমো কমান্ড',
@@ -194,6 +276,7 @@ export async function interceptTourDemoMutation(
   // 7. Dawah Chatbot (demo simulation without real Gemini calls)
   if (path === '/api/ai/chat' && upper === 'POST') {
     emitTourPracticeAction('chatbot-demo');
+    recordIntercept(upper, path, 'AI চ্যাট প্রশ্ন প্র্যাকটিস মোডে সিমুলেট করা হয়েছে');
     return jsonResponse({
       reply:
         'ডেমো উত্তর (অভিনয় মোড): আলহামদুলিল্লাহ! বাস্তব ব্যবহারে এখানে আপনার ব্যক্তিগত প্রশ্ন অনুযায়ী বিস্তারিত পরামর্শ পাবেন। এই ট্যুর চলাকালীন কোনো আসল সার্ভার ডেটা বদলানো হয়নি।',
@@ -203,21 +286,30 @@ export async function interceptTourDemoMutation(
   // 8. My Track notes, dawah logs, reminders
   if (path.startsWith('/api/my-track/')) {
     emitTourPracticeAction('my-track-item');
+    recordIntercept(upper, path, 'My Dawah Track লেখা প্র্যাকটিস মোডে আটকে রাখা হয়েছে');
     return jsonResponse({ demo: true, ok: true, id: `demo-${Date.now()}`, ...body });
   }
 
   // 9. Care Radar complete / snooze / dismiss
   if (path.startsWith('/api/care/')) {
     emitTourPracticeAction('care-radar-action');
+    recordIntercept(upper, path, 'কেয়ার রাডার আপডেট প্র্যাকটিস মোডে আটকে রাখা হয়েছে');
     return jsonResponse({ demo: true, ok: true });
   }
 
-  // 10. Portal usage heartbeat or dangerous delete endpoints
-  if (path === '/api/my-time/my-data' && upper === 'DELETE') {
+  // 10. Preferences & dangerous delete endpoints
+  if (path === '/api/me/preferences') {
+    recordIntercept(upper, path, 'অ্যাকাউন্ট পছন্দ পরিবর্তন প্র্যাকটিস মোডে আটকে রাখা হয়েছে');
+    return jsonResponse({ demo: true, ok: true, ...body });
+  }
+
+  if (path === '/api/my-time/my-data' || path === '/api/my-time/data') {
+    recordIntercept(upper, path, 'ডেটা মুছে ফেলার অনুরোধ প্র্যাকটিস মোডে ব্লক করা হয়েছে');
     return jsonResponse({ demo: true, blockedInDemo: true, ok: true });
   }
 
   // Generic safe simulated success for any other coordinator/admin mutation in demo mode
   emitTourPracticeAction('generic-demo-mutation');
+  recordIntercept(upper, path, `নিরাপদ ডেমো মোডে ${upper} অনুরোধ আটকে রাখা হয়েছে`);
   return jsonResponse({ demo: true, ok: true, id: `demo-${Date.now()}` });
 }

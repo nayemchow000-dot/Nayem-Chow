@@ -9,6 +9,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useCareRadar } from '../contexts/CareRadarContext';
 import { apiFetch } from '../lib/api';
 import { StatusLegend } from '../components/StatusLegend';
+import PageChrome from '../components/PageChrome';
 
   const BENGALI_STAGES = [
     { title: "নতুন পরিচিতি", icon: UserPlus },
@@ -188,6 +189,7 @@ export default function Dashboard() {
         transition={{ duration: 0.35 }}
         className="space-y-8 relative z-10"
       >
+        <PageChrome />
         {/* Top Hero Split */}
         <div data-tour="coord-dashboard-hero" className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Left Greeting & Focus Card */}
@@ -197,10 +199,10 @@ export default function Dashboard() {
               <div>
                 <div className="eyebrow text-accent mb-2">DAWAH PRIORITY · {(user?.contact?.name || user?.username || 'admin').toUpperCase()}</div>
                 <h1 className="text-3xl sm:text-4xl font-serif tracking-tight text-text leading-tight">
-                  My Dawah Priority
+                  আজকের কাজ ও প্রায়োরিটি
                 </h1>
                 <p className="text-muted mt-2 text-sm leading-relaxed">
-                  Assalamu Alaikum. Here is your focus for today.
+                  আসসালামু আলাইকুম। আজকের অগ্রাধিকার, কেয়ার রাডার ও ১৬-ধাপের অবস্থা নিচে দেখুন।
                 </p>
               </div>
 

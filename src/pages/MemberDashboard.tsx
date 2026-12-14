@@ -10,6 +10,7 @@ import { Link } from 'react-router';
 import { apiFetch } from '../lib/api';
 import VoiceDawahModal from '../components/VoiceDawahModal';
 import { getDhakaDateStr, formatMinutesBn } from '../lib/dhakaTime';
+import PageChrome from '../components/PageChrome';
 
 export default function MemberDashboard() {
   const { user, refreshUser, updatePrivacy, updateProfile } = useAuth();
@@ -54,6 +55,8 @@ export default function MemberDashboard() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordMsg, setPasswordMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [askTourOnLogin, setAskTourOnLogin] = useState<boolean>(user?.askTourOnLogin ?? true);
+  const [savingTourPref, setSavingTourPref] = useState(false);
 
   // Sync with user context
   useEffect(() => {
@@ -68,6 +71,7 @@ export default function MemberDashboard() {
       setPrivacyActivities(user.privacyActivities ?? true);
       setPrivacyPhone(user.privacyPhone ?? false);
       setPrivacyArea(user.privacyArea ?? true);
+      setAskTourOnLogin(user.askTourOnLogin ?? true);
 
       // Fetch today's salah if contactId exists
       if (user.contactId) {
@@ -206,8 +210,26 @@ export default function MemberDashboard() {
   const currentStageIndex = contact ? Math.max(0, (contact.currentStage || 1) - 1) : 0;
   const stageName = STAGES[currentStageIndex] || `স্টেজ ${contact?.currentStage || 1}`;
 
+  const handleToggleAskTour = async (nextVal: boolean) => {
+    setAskTourOnLogin(nextVal);
+    setSavingTourPref(true);
+    try {
+      const res = await apiFetch('/api/me/preferences', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ askTourOnLogin: nextVal }),
+      });
+      if (res.ok) {
+        await refreshUser();
+      }
+    } finally {
+      setSavingTourPref(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
+      <PageChrome />
       {/* Top Banner & Profile Overview */}
       <div className="glass rounded-[24px] p-6 sm:p-7 relative overflow-hidden">
         <div className="absolute -top-12 -right-12 w-80 h-80 bg-accent/10 rounded-full blur-3xl pointer-events-none" />
@@ -674,6 +696,28 @@ export default function MemberDashboard() {
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Tour Prompt Preference Card */}
+      <div className="glass rounded-[22px] p-5 sm:p-6 flex items-center justify-between gap-4">
+        <div>
+          <h3 className="text-sm font-semibold text-text">অ্যাপ গাইডেড ট্যুর পছন্দ</h3>
+          <p className="text-xs text-muted mt-0.5">
+            প্রতিবার অ্যাপ খুললে স্বয়ংক্রিয়ভাবে গাইডেড ট্যুরের কথা জিজ্ঞেস করবে কি না নির্ধারণ করুন
+          </p>
+        </div>
+        <label className="flex items-center gap-2 cursor-pointer shrink-0">
+          <input
+            type="checkbox"
+            checked={askTourOnLogin}
+            disabled={savingTourPref}
+            onChange={(e) => handleToggleAskTour(e.target.checked)}
+            className="w-4 h-4 accent-accent"
+          />
+          <span className="text-xs font-medium text-text">
+            প্রতিবার অ্যাপ খুললে ট্যুরের কথা জিজ্ঞেস করুন
+          </span>
+        </label>
       </div>
 
       {/* Password Change Modal */}

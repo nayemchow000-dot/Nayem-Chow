@@ -41,12 +41,13 @@ interface MemberCandidate {
 }
 
 interface VoiceClientAction {
-  type: 'navigate' | 'set_theme' | 'open_voice_observation' | 'refresh_data';
+  type: 'navigate' | 'set_theme' | 'open_voice_observation' | 'refresh_data' | 'tour_control';
   route?: string;
   theme?: 'forest' | 'ivory' | 'orchid' | 'auto' | 'dark' | 'light' | 'toggle';
   contactId?: string;
   contactName?: string;
   noteText?: string;
+  tourAction?: 'start' | 'next' | 'prev' | 'skip';
 }
 
 interface VoiceCommandResult {
@@ -209,6 +210,10 @@ export default function VoiceCommandCenter() {
         });
       } else if (action.type === 'refresh_data') {
         window.dispatchEvent(new CustomEvent('voice-data-mutated'));
+      } else if (action.type === 'tour_control' && action.tourAction) {
+        window.dispatchEvent(
+          new CustomEvent('kotbari-tour-control', { detail: action.tourAction })
+        );
       }
     },
     [navigate, resolvedTheme, setThemePref]
@@ -358,6 +363,16 @@ export default function VoiceCommandCenter() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [recorder, isCoordinator]);
+
+  // Listen to global open-voice-center event dispatched by HomeLauncher, ⌘K Bar, QuickAdd, PageChrome, Help
+  useEffect(() => {
+    const onOpenVoiceCenter = () => {
+      setIsOpen(true);
+      setLocalError(null);
+    };
+    window.addEventListener('kotbari-open-voice-center', onOpenVoiceCenter);
+    return () => window.removeEventListener('kotbari-open-voice-center', onOpenVoiceCenter);
+  }, []);
 
   // Stop speech & recording when panel closes
   const handleClosePanel = () => {

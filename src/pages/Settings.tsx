@@ -28,18 +28,24 @@ import { useAuth } from '../contexts/AuthContext';
 import { useTheme, THEME_OPTIONS, type ThemePreference, type TextScale } from '../contexts/ThemeContext';
 import { apiFetch } from '../lib/api';
 import { DEFAULT_LOGO_URL } from '../components/BrandLogo';
-import { PortalSettings, TrackerItem } from '../types';
+import { PortalSettings, TrackerItem, AdminTourStats } from '../types';
 import {
   getVoicePreferences,
   saveVoicePreferences,
   isAndroidBrowser,
 } from '../lib/voicePrefs';
+import { toBanglaDigits } from '../lib/dhakaTime';
+import PageChrome from '../components/PageChrome';
 
 export default function Settings() {
   const [exporting, setExporting] = useState(false);
   const [saved, setSaved] = useState(false);
-  const { refreshFeatureFlags } = useAuth();
+  const { user, isAdmin, refreshUser, refreshFeatureFlags } = useAuth();
   const { themePref, textScale, setThemePref, setTextScale } = useTheme();
+  const [askTourOnLogin, setAskTourOnLogin] = useState<boolean>(user?.askTourOnLogin ?? true);
+  const [savingTourPref, setSavingTourPref] = useState(false);
+  const [tourStats, setTourStats] = useState<AdminTourStats | null>(null);
+  const [loadingTourStats, setLoadingTourStats] = useState(false);
 
   // Existing Preferences State
   const [notifications, setNotifications] = useState(true);
@@ -120,13 +126,50 @@ export default function Settings() {
   };
 
   useEffect(() => {
+    setAskTourOnLogin(user?.askTourOnLogin ?? true);
+  }, [user?.askTourOnLogin]);
+
+  const fetchTourStats = async () => {
+    if (!isAdmin) return;
+    try {
+      setLoadingTourStats(true);
+      const res = await apiFetch('/api/admin/tour-stats');
+      if (res.ok) {
+        setTourStats(await res.json());
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingTourStats(false);
+    }
+  };
+
+  useEffect(() => {
     fetchPortalAndTracker();
+    fetchTourStats();
     const onVoicePrefsChanged = () => setVoicePrefs(getVoicePreferences());
     window.addEventListener('voice-prefs-changed', onVoicePrefsChanged);
     return () => {
       window.removeEventListener('voice-prefs-changed', onVoicePrefsChanged);
     };
-  }, []);
+  }, [isAdmin]);
+
+  const handleToggleAskTour = async (nextVal: boolean) => {
+    setAskTourOnLogin(nextVal);
+    setSavingTourPref(true);
+    try {
+      const res = await apiFetch('/api/me/preferences', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ askTourOnLogin: nextVal }),
+      });
+      if (res.ok) {
+        await refreshUser();
+      }
+    } finally {
+      setSavingTourPref(false);
+    }
+  };
 
   const handleRunHealthCheck = async () => {
     try {
@@ -280,6 +323,7 @@ export default function Settings() {
 
   return (
     <div className="space-y-6 pb-12">
+      <PageChrome />
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <span className="eyebrow">PREFERENCES, TRACKER & BRANDING</span>
@@ -676,6 +720,20 @@ export default function Settings() {
               </label>
             </div>
 
+            <label className="flex items-center justify-between p-3.5 rounded-2xl glass-2 cursor-pointer gap-3">
+              <div>
+                <div className="text-sm font-medium text-text">প্রতিবার অ্যাপ খুললে ট্যুরের কথা জিজ্ঞেস করুন</div>
+                <div className="text-xs text-muted">বন্ধ করলে লগইনের সময় আর ট্যুর পপআপ দেখাবে না</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={askTourOnLogin}
+                disabled={savingTourPref}
+                onChange={(e) => handleToggleAskTour(e.target.checked)}
+                className="w-4 h-4 accent-accent"
+              />
+            </label>
+
             <div className="pt-4 border-t border-line-1">
               <Button
                 onClick={handleSave}
@@ -868,6 +926,99 @@ export default function Settings() {
             )}
           </CardContent>
         </Card>
+
+        {/* Admin Tour Analytics Card ("ট্যুর পরিসংখ্যান") */}
+        {isAdmin && (
+          <Card data-tour="admin-tour-stats" className="xl:col-span-2">
+            <CardHeader>
+              <div className="flex items-center justify-between gap-3">
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <Activity className="w-5 h-5 text-accent" />
+                  ট্যুর পরিসংখ্যান (Guided Tour Analytics)
+                </CardTitle>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={fetchTourStats}
+                  disabled={loadingTourStats}
+                  className="gap-1.5 text-xs"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingTourStats ? 'animate-spin' : ''}`} />
+                  রিফ্রেশ
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {loadingTourStats && !tourStats ? (
+                <div className="text-xs text-muted py-4">ট্যুর পরিসংখ্যান লোড হচ্ছে...</div>
+              ) : tourStats ? (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    <div className="p-3 rounded-2xl glass-2">
+                      <div className="text-[11px] text-muted">সক্রিয় অ্যাকাউন্ট</div>
+                      <div className="text-2xl font-serif italic text-text mt-1 tabular-nums">
+                        {toBanglaDigits(tourStats.totalAccounts)}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-2xl glass-2">
+                      <div className="text-[11px] text-muted">সম্পন্ন করেছে</div>
+                      <div className="text-2xl font-serif italic text-accent mt-1 tabular-nums">
+                        {toBanglaDigits(tourStats.completedCount)}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-2xl glass-2">
+                      <div className="text-[11px] text-muted">চলমান (থেমে আছে)</div>
+                      <div className="text-2xl font-serif italic text-soon mt-1 tabular-nums">
+                        {toBanglaDigits(tourStats.inProgressCount)}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-2xl glass-2">
+                      <div className="text-[11px] text-muted">বাদ দিয়েছে</div>
+                      <div className="text-2xl font-serif italic text-muted mt-1 tabular-nums">
+                        {toBanglaDigits(tourStats.skippedCount)}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-2xl glass-2">
+                      <div className="text-[11px] text-muted">শুরু করেনি</div>
+                      <div className="text-2xl font-serif italic text-text/80 mt-1 tabular-nums">
+                        {toBanglaDigits(tourStats.notStartedCount)}
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-2xl bg-accent/10 border border-accent/30">
+                      <div className="text-[11px] text-accent-strong">সম্পন্নতার হার</div>
+                      <div className="text-2xl font-serif italic text-accent-strong mt-1 tabular-nums">
+                        {toBanglaDigits(tourStats.completionRatePct)}%
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    {(
+                      [
+                        { role: 'admin', label: 'অ্যাডমিন (Admin)' },
+                        { role: 'responsible', label: 'দায়িত্বশীল (Responsible)' },
+                        { role: 'member', label: 'সদস্য (Member)' },
+                      ] as const
+                    ).map(({ role, label }) => {
+                      const info = tourStats.byRole[role] || { total: 0, completed: 0 };
+                      return (
+                        <div key={role} className="p-3.5 rounded-2xl glass-2 flex items-center justify-between gap-2">
+                          <span className="font-medium text-text">{label}</span>
+                          <span className="font-mono text-accent-strong tabular-nums">
+                            {toBanglaDigits(info.completed)} / {toBanglaDigits(info.total)} সম্পন্ন
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <div className="text-xs text-muted">ট্যুর পরিসংখ্যান পাওয়া যায়নি।</div>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         {/* Bengali Admin Guide Card ("নির্দেশিকা") */}
         <Card className="xl:col-span-2">

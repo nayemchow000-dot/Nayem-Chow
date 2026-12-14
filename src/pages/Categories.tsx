@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { Card, CardContent, CardHeader, CardTitle, Badge, Button, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogClose, Input } from '../components/ui';
 import { Plus, Search, Edit2, Users, Check, Save, Image as ImageIcon, CheckSquare, Square, X, MapPin, Phone, MessageCircle, MoreVertical } from 'lucide-react';
 import { Contact } from '../types';
 import { apiFetch } from '../lib/api';
 import CareRadarBell from '../components/CareRadarBell';
+import PageChrome from '../components/PageChrome';
 
 export default function Categories() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,6 +61,15 @@ export default function Categories() {
   useEffect(() => {
     fetchData();
   }, []);
+
+  useEffect(() => {
+    if (searchParams.get('action') === 'new') {
+      setEditCategory({ name: '', banglaName: '', description: '', image: '', isActive: true, displayOrder: 0 });
+      const next = new URLSearchParams(searchParams);
+      next.delete('action');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   // Sync initial selections when Manage Modal opens
   useEffect(() => {
@@ -201,10 +213,17 @@ export default function Categories() {
 
   return (
     <div className="flex flex-col lg:h-[calc(100vh-8rem)]">
+      <PageChrome
+        onPageAction={(actionId) => {
+          if (actionId === 'new_category') {
+            setEditCategory({ name: '', banglaName: '', description: '', image: '', isActive: true, displayOrder: 0 });
+          }
+        }}
+      />
       <div className="mb-6">
         <div className="eyebrow text-accent mb-1">CAMPAIGN INDICATORS</div>
-        <h1 className="text-3xl font-serif text-text">Brother Categories</h1>
-        <p className="text-muted mt-1 text-sm">Manage campaigns and assign brothers to specific activities</p>
+        <h1 className="text-3xl font-serif text-text">ক্যাটাগরি ও ক্যাম্পেইন</h1>
+        <p className="text-muted mt-1 text-sm">ক্যাম্পেইন ও ট্যাগ তৈরি করে ভাইদের নির্দিষ্ট কার্যক্রমে যুক্ত করুন</p>
       </div>
 
       {error && <div className="p-4 bg-bad-soft text-bad rounded-2xl border border-bad-line mb-4">{error}</div>}

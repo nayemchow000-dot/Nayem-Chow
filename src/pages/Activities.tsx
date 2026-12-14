@@ -1,9 +1,10 @@
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, Badge, Button, Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogClose, Input, Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui';
 import { Calendar, Plus, Search, Sunrise, Moon, BookOpen, Users, Phone, MapPin, CheckSquare, Edit2, Target } from 'lucide-react';
 import { Contact } from '../types';
 import { apiFetch } from '../lib/api';
+import PageChrome from '../components/PageChrome';
 
 
 const BENGALI_STAGES = [
@@ -27,11 +28,14 @@ const BENGALI_STAGES = [
 
 export default function Activities() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [activities, setActivities] = useState<any[]>([]);
   const [allContacts, setAllContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [activeTab, setActiveTab] = useState<'sectors' | 'logs'>('sectors');
+  const [logDialogOpen, setLogDialogOpen] = useState(false);
 
   // Form states for new activity
   const [activityType, setActivityType] = useState('Mosque Visit');
@@ -65,6 +69,16 @@ export default function Activities() {
     fetchData();
   }, []);
 
+  useEffect(() => {
+    if (searchParams.get('action') === 'new') {
+      setActiveTab('logs');
+      setLogDialogOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('action');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
   const handleAddActivity = async () => {
     await apiFetch('/api/activities', {
       method: 'POST',
@@ -73,6 +87,7 @@ export default function Activities() {
     });
     fetchData();
     setNotes('');
+    setLogDialogOpen(false);
   };
 
   const toggleContactTarget = async (contact: Contact, targetKey: string, currentValue: boolean) => {
@@ -171,15 +186,23 @@ export default function Activities() {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500 pb-12">
+      <PageChrome
+        onPageAction={(actionId) => {
+          if (actionId === 'log_activity') {
+            setActiveTab('logs');
+            setLogDialogOpen(true);
+          }
+        }}
+      />
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="eyebrow text-accent mb-1">FIELD & CIRCLE EFFORTS</div>
-          <h1 className="text-3xl font-serif italic tracking-tight text-text">Regular Dawah Activity</h1>
-          <p className="text-muted text-sm mt-1">Manage My Dawah Priority and log daily Dawah efforts.</p>
+          <h1 className="text-3xl font-serif italic tracking-tight text-text">দাওয়াতি কার্যক্রম</h1>
+          <p className="text-muted text-sm mt-1">দৈনিক মজলিস, জামাত, তালীম ও দাওয়াহ কাজের লগ পরিচালনা করুন।</p>
         </div>
       </div>
 
-      <Tabs defaultValue="sectors" className="w-full">
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v === 'logs' ? 'logs' : 'sectors')} className="w-full">
         <TabsList data-tour="activities-tabs" className="mb-4">
           <TabsTrigger value="sectors" className="gap-2"><Target className="w-4 h-4" /> My Dawah Priority</TabsTrigger>
           <TabsTrigger value="logs" className="gap-2"><CheckSquare className="w-4 h-4" /> Activity Logs</TabsTrigger>
@@ -227,11 +250,11 @@ export default function Activities() {
 
         <TabsContent value="logs" className="mt-0 space-y-6">
           <div className="flex justify-end">
-            <Dialog>
+            <Dialog open={logDialogOpen} onOpenChange={setLogDialogOpen}>
               <DialogTrigger asChild>
                 <Button className="gap-2">
                   <Plus className="w-4 h-4" />
-                  Log Activity
+                  কার্যক্রম লগ করুন
                 </Button>
               </DialogTrigger>
               <DialogContent>

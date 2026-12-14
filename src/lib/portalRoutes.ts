@@ -20,6 +20,8 @@ import {
   careSnapshots,
   memberReminders,
   brandingSettings,
+  aiVoiceEntries,
+  tourProgress,
 } from '../db/schema';
 import { eq, desc, and, asc } from 'drizzle-orm';
 import {
@@ -48,6 +50,7 @@ import {
   companionSyncSchema,
   usageHeartbeatSchema,
   sharingUpdateSchema,
+  tourProgressUpsertSchema,
 } from './securityMiddleware';
 import {
   saveScreenTimeWithPrecedence,
@@ -2179,3 +2182,288 @@ portalRouter.get('/reports/admin-summary', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+// ==========================================
+// PHASE E: HOME LAUNCHER SUMMARY ENDPOINT
+// ==========================================
+portalRouter.get('/portal/home-summary', async (req, res) => {
+  try {
+    await ensureAiTables();
+    const authUser = await resolveAuthUser(req);
+    if (!authUser) return res.status(401).json({ error: 'Unauthorized' });
+
+    const today = getDateStr(0);
+
+    if (authUser.role === 'member') {
+      const [itemsList, reports, screenRows, reminders] = await Promise.all([
+        db.select().from(trackerItems).where(eq(trackerItems.isActive, true)).orderBy(asc(trackerItems.displayOrder)),
+        db
+          .select()
+          .from(memberDailyReports)
+          .where(eq(memberDailyReports.memberAccountId, authUser.userId))
+          .orderBy(desc(memberDailyReports.reportDate))
+          .limit(40),
+        db
+          .select()
+          .from(memberScreenTimeRecords)
+          .where(and(eq(memberScreenTimeRecords.memberAccountId, authUser.userId), eq(memberScreenTimeRecords.recordDate, today))),
+        db
+          .select()
+          .from(memberReminders)
+          .where(and(eq(memberReminders.memberAccountId, authUser.userId), eq(memberReminders.isActive, true))),
+      ]);
+
+      const todayReport = reports.find((r) => r.reportDate === today) || null;
+      const todayItems = (todayReport?.items as Record<string, boolean>) || {};
+      const completedItemsCount = itemsList.filter((it) => Boolean(todayItems[it.key])).length;
+      const totalItemsCount = itemsList.length;
+      const productiveMinutes =
+        todayReport && todayReport.status !== 'skipped'
+          ? computeProductiveMinutes(todayItems, todayReport.itemMinutes || {})
+          : 0;
+      const screenTimeMinutes = screenRows[0]?.minutes ?? null;
+
+      let streak = 0;
+      const submittedDates = new Set(reports.filter((r) => r.status === 'submitted').map((r) => r.reportDate));
+      for (let offset = 0; offset < 35; offset++) {
+        const d = getDateStr(-offset);
+        if (submittedDates.has(d)) streak++;
+        else if (offset === 0) continue;
+        else break;
+      }
+
+      return res.json({
+        role: authUser.role,
+        todayDate: today,
+        completedItemsCount,
+        totalItemsCount,
+        productiveMinutes,
+        screenTimeMinutes,
+        remindersCount: reminders.length,
+        streak,
+        reportStatus: todayReport?.status || 'none',
+      });
+    }
+
+    // Coordinator (admin / responsible)
+    const [allContacts, openTasks, allAccounts, allSharing, allReports, pendingVoice] = await Promise.all([
+      db.select().from(contacts),
+      db.select().from(careTasks).where(eq(careTasks.status, 'open')),
+      db.select().from(memberAccounts),
+      db.select().from(memberSharingSettings),
+      db.select().from(memberDailyReports).where(and(eq(memberDailyReports.reportDate, today), eq(memberDailyReports.status, 'submitted'))),
+      db.select().from(aiVoiceEntries).where(eq(aiVoiceEntries.status, 'pending')),
+    ]);
+
+    const visibleContacts = allContacts.filter((c) => canAccessContact(authUser, c));
+    const visibleIds = new Set(visibleContacts.map((c) => c.id));
+    const contactMap = new Map(visibleContacts.map((c) => [c.id, c]));
+
+    let urgentCareCount = 0;
+    let soonCareCount = 0;
+    for (const t of openTasks) {
+      const c = contactMap.get(t.contactId);
+      if (!c || !canCareForContact(authUser, c)) continue;
+      if (t.urgency === 'urgent') urgentCareCount++;
+      else if (t.urgency === 'soon') soonCareCount++;
+    }
+
+    const sharingMap = new Map(allSharing.map((s) => [s.memberAccountId, s]));
+    const visibleAccountIds = new Set(
+      allAccounts
+        .filter((acc) => {
+          if (acc.role === 'admin') return false;
+          if (authUser.role === 'admin') return true;
+          return Boolean(acc.contactId && authUser.assignedContactIds.has(acc.contactId));
+        })
+        .map((a) => a.id)
+    );
+
+    const newReportsTodayCount = allReports.filter((r) => {
+      if (!visibleAccountIds.has(r.memberAccountId)) return false;
+      const share = sharingMap.get(r.memberAccountId);
+      return Boolean(
+        share?.monitoringEnabled &&
+          (share.shareDailyAmal || share.shareWeeklySummary || share.shareProductiveTime)
+      );
+    }).length;
+
+    const pendingVoiceReviewsCount = pendingVoice.filter((v) => visibleIds.has(v.contactId)).length;
+
+    res.json({
+      role: authUser.role,
+      todayDate: today,
+      urgentCareCount,
+      soonCareCount,
+      newReportsTodayCount,
+      pendingVoiceReviewsCount,
+      totalContactsCount: visibleContacts.length,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==========================================
+// PHASE F: INTERACTIVE TOUR PROGRESS & ADMIN STATS
+// ==========================================
+const LATEST_TOUR_VERSION = 2;
+
+portalRouter.get('/tour/progress', async (req, res) => {
+  try {
+    await ensureAiTables();
+    const authUser = await resolveAuthUser(req);
+    if (!authUser) return res.status(401).json({ error: 'Unauthorized' });
+
+    const [accRows, rows] = await Promise.all([
+      db
+        .select({ askTourOnLogin: memberAccounts.askTourOnLogin })
+        .from(memberAccounts)
+        .where(eq(memberAccounts.id, authUser.userId)),
+      db.select().from(tourProgress).where(eq(tourProgress.accountId, authUser.userId)),
+    ]);
+
+    res.json({
+      askTourOnLogin: accRows[0]?.askTourOnLogin ?? true,
+      latestVersion: LATEST_TOUR_VERSION,
+      progress: rows,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+portalRouter.put('/tour/progress', async (req, res) => {
+  try {
+    await ensureAiTables();
+    const authUser = await resolveAuthUser(req);
+    if (!authUser) return res.status(401).json({ error: 'Unauthorized' });
+
+    const parsed = tourProgressUpsertSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'অবৈধ ট্যুর ডেটা।' });
+    }
+
+    const { tourId, version, lastStep, status, incrementOpen } = parsed.data;
+    const existingRows = await db
+      .select()
+      .from(tourProgress)
+      .where(and(eq(tourProgress.accountId, authUser.userId), eq(tourProgress.tourId, tourId)));
+
+    const now = new Date();
+    let saved;
+
+    if (existingRows.length > 0) {
+      const cur = existingRows[0];
+      const nextStatus = status ?? cur.status;
+      const nextCompletedAt =
+        nextStatus === 'completed' ? cur.completedAt || now : status === 'in_progress' ? null : cur.completedAt;
+      const updated = await db
+        .update(tourProgress)
+        .set({
+          version: version ?? cur.version,
+          lastStep: lastStep !== undefined ? lastStep : cur.lastStep,
+          status: nextStatus,
+          completedAt: nextCompletedAt,
+          openCount: cur.openCount + (incrementOpen ? 1 : 0),
+          updatedAt: now,
+        })
+        .where(eq(tourProgress.id, cur.id))
+        .returning();
+      saved = updated[0];
+    } else {
+      const initStatus = status ?? 'in_progress';
+      const inserted = await db
+        .insert(tourProgress)
+        .values({
+          accountId: authUser.userId,
+          tourId,
+          version: version ?? LATEST_TOUR_VERSION,
+          lastStep: lastStep ?? 0,
+          status: initStatus,
+          completedAt: initStatus === 'completed' ? now : null,
+          openCount: incrementOpen ? 1 : 0,
+          updatedAt: now,
+        })
+        .returning();
+      saved = inserted[0];
+    }
+
+    const allRows = await db.select().from(tourProgress).where(eq(tourProgress.accountId, authUser.userId));
+    res.json({ record: saved, progress: allRows, latestVersion: LATEST_TOUR_VERSION });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+portalRouter.get('/admin/tour-stats', async (req, res) => {
+  try {
+    await ensureAiTables();
+    const authUser = await resolveAuthUser(req);
+    if (!authUser || authUser.role !== 'admin') {
+      return res.status(403).json({ error: 'Admin access required' });
+    }
+
+    const [accounts, rows] = await Promise.all([
+      db.select({ id: memberAccounts.id, role: memberAccounts.role, isActive: memberAccounts.isActive }).from(memberAccounts),
+      db.select().from(tourProgress),
+    ]);
+
+    const activeAccounts = accounts.filter((a) => a.isActive);
+    const byRole: Record<'admin' | 'responsible' | 'member', { total: number; completed: number }> = {
+      admin: { total: 0, completed: 0 },
+      responsible: { total: 0, completed: 0 },
+      member: { total: 0, completed: 0 },
+    };
+
+    const rowsByAccount = new Map<string, typeof rows>();
+    for (const r of rows) {
+      const list = rowsByAccount.get(r.accountId) || [];
+      list.push(r);
+      rowsByAccount.set(r.accountId, list);
+    }
+
+    let completedCount = 0;
+    let inProgressCount = 0;
+    let skippedCount = 0;
+    let notStartedCount = 0;
+
+    for (const acc of activeAccounts) {
+      const roleKey = (acc.role === 'admin' || acc.role === 'responsible' ? acc.role : 'member') as
+        | 'admin'
+        | 'responsible'
+        | 'member';
+      byRole[roleKey].total++;
+      const primaryTourId = roleKey === 'member' ? 'member' : 'coordinator';
+      const accRows = rowsByAccount.get(acc.id) || [];
+      const primary = accRows.find((r) => r.tourId === primaryTourId) || accRows[0];
+
+      if (!primary) {
+        notStartedCount++;
+      } else if (primary.status === 'completed') {
+        completedCount++;
+        byRole[roleKey].completed++;
+      } else if (primary.status === 'skipped') {
+        skippedCount++;
+      } else {
+        inProgressCount++;
+      }
+    }
+
+    const totalAccounts = activeAccounts.length;
+    const completionRatePct = totalAccounts > 0 ? Math.round((completedCount / totalAccounts) * 100) : 0;
+
+    res.json({
+      totalAccounts,
+      completedCount,
+      inProgressCount,
+      skippedCount,
+      notStartedCount,
+      completionRatePct,
+      byRole,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+

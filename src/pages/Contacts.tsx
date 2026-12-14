@@ -2,15 +2,17 @@ import { useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, Badge, Button, Input, Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogClose } from '../components/ui';
 import { Contact, STAGES } from '../types';
 import { Search, UserPlus, Trash2, Mic, ChevronLeft, ChevronRight } from 'lucide-react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { apiFetch } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
 import { useCareRadar } from '../contexts/CareRadarContext';
 import VoiceDawahModal from '../components/VoiceDawahModal';
 import CareRadarBell from '../components/CareRadarBell';
+import PageChrome from '../components/PageChrome';
 
 export default function Contacts() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user, isAdmin, isCoordinator, hasPermission } = useAuth();
   const { enabled: careEnabled, summaries: careSummaries, refreshRadar } = useCareRadar();
   const canVoiceForContact = (c: Contact) =>
@@ -65,6 +67,15 @@ export default function Contacts() {
   useEffect(() => {
     fetchContacts();
   }, []);
+
+  useEffect(() => {
+    if (searchParams.get('action') === 'new') {
+      setAddDialogOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('action');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const canDeleteContact = (c: Contact) => {
     return isAdmin || (!!user && c.createdByAccountId === user.id && c.id !== user.contactId);
@@ -177,11 +188,20 @@ export default function Contacts() {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500 pb-12">
+      <PageChrome
+        onPageAction={(actionId) => {
+          if (actionId === 'new_member') {
+            setAddDialogOpen(true);
+          } else if (actionId === 'filter_members') {
+            document.getElementById('contacts-search-input')?.focus();
+          }
+        }}
+      />
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <div className="eyebrow text-accent mb-1">MEMBER DIRECTORY</div>
-          <h1 className="text-3xl font-serif italic tracking-tight text-text">Dawah Members & Contacts</h1>
-          <p className="text-muted mt-1 text-sm">Track and manage growth journeys.</p>
+          <h1 className="text-3xl font-serif italic tracking-tight text-text">সদস্য ও পরিচিতজন</h1>
+          <p className="text-muted mt-1 text-sm">দাওয়াহ তালিকার সকল সদস্যের অবস্থা, সালাত ও গ্রোথ যাত্রা পরিচালনা করুন।</p>
         </div>
 
         <Dialog
@@ -192,9 +212,9 @@ export default function Contacts() {
           }}
         >
           <DialogTrigger asChild>
-            <Button className="gap-2 rounded-xl">
+            <Button data-tour="contacts-add-btn" className="gap-2 rounded-xl">
               <UserPlus className="w-4 h-4" />
-              Add Brother
+              নতুন সদস্য যোগ
             </Button>
           </DialogTrigger>
           <DialogContent>
@@ -278,7 +298,8 @@ export default function Contacts() {
             <div className="relative flex-1 max-w-md">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted" />
               <Input
-                placeholder="Search by name or area..."
+                id="contacts-search-input"
+                placeholder="নাম বা এলাকা দিয়ে খুঁজুন..."
                 className="pl-10"
                 value={search}
                 onChange={e => setSearch(e.target.value)}

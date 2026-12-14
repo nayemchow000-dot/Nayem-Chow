@@ -160,6 +160,7 @@ export const bulkAssignCategorySchema = z.object({
 export const mePreferencesSchema = z.object({
   themePreference: z.enum(['forest', 'ivory', 'orchid', 'auto']).nullable().optional(),
   textScale: z.enum(['sm', 'md', 'lg']).nullable().optional(),
+  askTourOnLogin: z.boolean().optional(),
 });
 
 export const portalSettingsUpdateSchema = z.object({
@@ -228,5 +229,14 @@ export const sharingUpdateSchema = z.object({
   shareScreenTime: z.boolean().optional(),
   screenTimeDetail: z.enum(['total', 'categories', 'apps']).optional(),
 });
+
+export const tourProgressUpsertSchema = z.object({
+  tourId: z.enum(['member', 'coordinator', 'whats_new']),
+  version: z.coerce.number().int().min(1).max(100).optional(),
+  lastStep: z.coerce.number().int().min(0).max(100).optional(),
+  status: z.enum(['completed', 'skipped', 'in_progress']).optional(),
+  incrementOpen: z.boolean().optional(),
+});
+
 
 

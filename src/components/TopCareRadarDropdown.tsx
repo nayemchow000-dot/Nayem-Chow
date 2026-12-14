@@ -1,11 +1,10 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useRef, useEffect } from 'react';
 import { Bell, ChevronRight, Phone, AlertCircle, Clock, CheckCircle2 } from 'lucide-react';
 import { useCareRadar } from '../contexts/CareRadarContext';
 import { StatusLegend } from './StatusLegend';
 
 export default function TopCareRadarDropdown() {
-  const { enabled, stats, tasks, openDrawer } = useCareRadar();
-  const [open, setOpen] = useState(false);
+  const { enabled, stats, tasks, openDrawer, quickRadarOpen: open, setQuickRadarOpen: setOpen } = useCareRadar();
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -16,7 +15,7 @@ export default function TopCareRadarDropdown() {
     };
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
-  }, []);
+  }, [setOpen]);
 
   if (!enabled) return null;
 

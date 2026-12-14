@@ -905,6 +905,7 @@ apiRouter.get('/me/preferences', async (req, res) => {
       .select({
         themePreference: memberAccounts.themePreference,
         textScale: memberAccounts.textScale,
+        askTourOnLogin: memberAccounts.askTourOnLogin,
       })
       .from(memberAccounts)
       .where(eq(memberAccounts.id, authUser.userId));
@@ -914,6 +915,7 @@ apiRouter.get('/me/preferences', async (req, res) => {
     res.json({
       themePreference: rows[0].themePreference ?? null,
       textScale: rows[0].textScale ?? null,
+      askTourOnLogin: rows[0].askTourOnLogin ?? true,
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -938,6 +940,9 @@ apiRouter.put('/me/preferences', async (req, res) => {
     if (parsed.data.textScale !== undefined) {
       updatePayload.textScale = parsed.data.textScale;
     }
+    if (parsed.data.askTourOnLogin !== undefined) {
+      updatePayload.askTourOnLogin = parsed.data.askTourOnLogin;
+    }
 
     const updated = await db
       .update(memberAccounts)
@@ -946,6 +951,7 @@ apiRouter.put('/me/preferences', async (req, res) => {
       .returning({
         themePreference: memberAccounts.themePreference,
         textScale: memberAccounts.textScale,
+        askTourOnLogin: memberAccounts.askTourOnLogin,
       });
 
     if (updated.length === 0) {
@@ -955,6 +961,7 @@ apiRouter.put('/me/preferences', async (req, res) => {
     res.json({
       themePreference: updated[0].themePreference ?? null,
       textScale: updated[0].textScale ?? null,
+      askTourOnLogin: updated[0].askTourOnLogin ?? true,
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message });

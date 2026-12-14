@@ -86,13 +86,15 @@ export const memberAssignments = pgTable('member_assignments', {
 
 export const trackerItems = pgTable('tracker_items', {
   id: uuid('id').defaultRandom().primaryKey(),
-  key: text('key').notNull().unique(),
+  key: text('key').notNull(),
   banglaLabel: text('bangla_label').notNull(),
   group: text('group').default('amal').notNull(), // 'amal' | 'dawah'
   isActive: boolean('is_active').default(true).notNull(),
   displayOrder: integer('display_order').default(0).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (t) => [
+  uniqueIndex('tracker_items_key_unique').on(t.key),
+]);
 
 export const memberDailyReports = pgTable('member_daily_reports', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -254,3 +256,18 @@ export const voiceCommandLogs = pgTable('voice_command_logs', {
   undoPayload: jsonb('undo_payload').$type<Record<string, any> | null>(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
+
+export const tourProgress = pgTable('tour_progress', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  accountId: uuid('account_id').references(() => memberAccounts.id, { onDelete: 'cascade' }).notNull(),
+  tourId: text('tour_id').notNull(), // 'member' | 'coordinator' | 'whats_new'
+  version: integer('version').default(1).notNull(),
+  lastStep: integer('last_step').default(0).notNull(),
+  status: text('status').default('in_progress').notNull(), // 'completed' | 'skipped' | 'in_progress'
+  completedAt: timestamp('completed_at'),
+  openCount: integer('open_count').default(0).notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex('tour_progress_account_tour_idx').on(t.accountId, t.tourId),
+]);
+

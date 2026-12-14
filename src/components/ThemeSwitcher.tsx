@@ -50,7 +50,7 @@ export function ThemeSwitcher({ showScaleOnDesktop = true }: { showScaleOnDeskto
   return (
     <>
       {/* Desktop Segmented Theme Picker + Text Scale */}
-      <div className="hidden md:flex items-center gap-1.5 shrink-0">
+      <div data-tour="theme-switcher" className="hidden md:flex items-center gap-1.5 shrink-0">
         <div
           role="group"
           aria-label="থিম নির্বাচন"
@@ -112,6 +112,7 @@ export function ThemeSwitcher({ showScaleOnDesktop = true }: { showScaleOnDeskto
       {/* Mobile Compact Trigger Button */}
       <button
         type="button"
+        data-tour="theme-switcher"
         onClick={() => setSheetOpen(true)}
         aria-label="থিম ও লেখার আকার"
         title="থিম ও লেখার আকার পরিবর্তন"
