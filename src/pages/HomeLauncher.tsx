@@ -106,11 +106,7 @@ export default function HomeLauncher() {
   };
 
   const focusCommandSearch = () => {
-    const input = document.querySelector<HTMLInputElement>('[data-tour="global-search-bar"] input');
-    if (input) {
-      input.focus();
-      input.click();
-    }
+    window.dispatchEvent(new CustomEvent('kotbari-open-global-search'));
   };
 
   const getRoomBadgeCount = (room: LauncherRoom): number => {
@@ -217,6 +213,13 @@ export default function HomeLauncher() {
                   ? formatMinutesCompactBn(summary.screenTimeMinutes)
                   : 'লিখুন'}
               </span>
+            </Link>
+            <Link
+              to="/islamic-qa"
+              className="min-h-[42px] px-3.5 py-2 rounded-xl glass-2 hover:border-accent/40 text-xs font-medium text-text flex items-center gap-1.5"
+            >
+              {renderMenuIcon('islamic_qa', 'w-3.5 h-3.5 text-accent')}
+              <span>মাসআলা ও FAQ</span>
             </Link>
             <button
               type="button"

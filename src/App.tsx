@@ -14,7 +14,7 @@ import { apiFetch } from './lib/api';
 import { toBanglaDigits } from './lib/dhakaTime';
 import {
   Menu, X, LogOut, Globe, Sparkles, Loader2, Home, Settings,
-  HelpCircle, Plus, LayoutGrid, CheckSquare, Users, Clock, LayoutDashboard
+  HelpCircle, Plus, LayoutGrid, CheckSquare, Users, Clock, LayoutDashboard, BookOpen
 } from 'lucide-react';
 import { cn } from './lib/utils';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -44,6 +44,8 @@ const MyTime = lazy(() => import('./pages/MyTime'));
 const MyCircle = lazy(() => import('./pages/MyCircle'));
 const MyCirclePerson = lazy(() => import('./pages/MyCirclePerson'));
 const Monitoring = lazy(() => import('./pages/Monitoring'));
+const IslamicQa = lazy(() => import('./pages/IslamicQa'));
+const AdminKnowledgeBase = lazy(() => import('./pages/AdminKnowledgeBase'));
 
 function PageFallback() {
   return (
@@ -97,7 +99,7 @@ function HeaderTourButton() {
       className="min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-full glass-2 hover:border-accent/45 text-xs font-medium text-accent-strong flex items-center gap-1.5 transition-all shrink-0 cursor-pointer"
     >
       <HelpCircle className="w-3.5 h-3.5 text-accent shrink-0" />
-      <span className="hidden sm:inline whitespace-nowrap">অ্যাপ গাইড</span>
+      <span className="hidden 2xl:inline whitespace-nowrap">অ্যাপ গাইড</span>
     </button>
   );
 }
@@ -157,13 +159,13 @@ function Sidebar({
     <>
       {isOpen && (
         <div
-          className="fixed inset-0 bg-scrim z-40 lg:hidden backdrop-blur-sm transition-opacity"
+          className="fixed inset-0 bg-scrim z-[65] lg:hidden backdrop-blur-sm transition-opacity"
           onClick={onClose}
         />
       )}
       <aside
         className={cn(
-          "w-64 glass flex flex-col fixed top-0 left-0 z-50 h-screen transition-transform duration-300 ease-in-out lg:translate-x-0 lg:top-4 lg:left-4 lg:h-[calc(100vh-2rem)] lg:rounded-[24px] overflow-hidden no-print",
+          "w-[280px] max-w-[85vw] lg:w-64 max-lg:bg-surface-solid max-lg:border-r max-lg:border-line-2 max-lg:shadow-2xl lg:glass flex flex-col fixed top-0 left-0 z-[70] lg:z-50 h-dvh transition-transform duration-300 ease-in-out lg:translate-x-0 lg:top-4 lg:left-4 lg:h-[calc(100vh-2rem)] lg:rounded-[24px] overflow-hidden no-print",
           isOpen ? "translate-x-0" : "-translate-x-full"
         )}
       >
@@ -223,7 +225,7 @@ function Sidebar({
         </div>
 
         {/* Navigation Links from menuConfig */}
-        <nav data-tour="sidebar-nav" className="flex-1 p-3 space-y-1 overflow-y-auto mt-1">
+        <nav data-tour="sidebar-nav" className="flex-1 p-3 space-y-1.5 overflow-y-auto mt-1">
           {main.map((item) => {
             const active = isMenuActive(item.route);
             return (
@@ -234,27 +236,32 @@ function Sidebar({
                 title={item.englishTooltip}
                 data-menu-id={item.id}
                 className={cn(
-                  "relative flex items-center justify-between gap-2 px-3 py-2 rounded-xl transition-all",
+                  "relative flex items-center justify-between gap-2.5 px-3 py-2.5 min-h-[46px] rounded-xl transition-all",
                   active
-                    ? "bg-gradient-to-r from-accent/18 to-accent/5 text-text border border-accent/30 shadow-[0_6px_18px_rgba(52,211,153,0.12)]"
-                    : "text-muted hover:bg-surface-1 hover:text-text border border-transparent"
+                    ? "bg-accent/18 text-text border border-accent/40 shadow-[0_4px_14px_rgba(52,211,153,0.14)]"
+                    : "text-text/85 hover:bg-surface-2 hover:text-text border border-transparent"
                 )}
               >
                 {active && (
                   <span
-                    className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-accent"
+                    className="absolute left-0 top-2 bottom-2 w-[3.5px] rounded-full bg-accent"
                     aria-hidden="true"
                   />
                 )}
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <span className={cn("mt-0.5 shrink-0", active ? "text-accent" : "text-muted")}>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={cn(
+                      "w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors",
+                      active ? "bg-accent text-accent-ink" : "bg-surface-2 text-accent"
+                    )}
+                  >
                     {renderMenuIcon(item.iconName, "w-4 h-4")}
                   </span>
                   <div className="min-w-0">
-                    <div className={cn("text-xs font-semibold truncate", active ? "text-text" : "text-text/90")}>
+                    <div className={cn("text-[13px] lg:text-xs font-semibold truncate", active ? "text-text" : "text-text")}>
                       {item.titleBn}
                     </div>
-                    <div className="text-[10px] text-muted truncate leading-tight mt-0.5">
+                    <div className="text-[11px] lg:text-[10px] text-text/70 lg:text-muted truncate leading-tight mt-0.5">
                       {item.actionSubtitleBn}
                     </div>
                   </div>
@@ -266,7 +273,7 @@ function Sidebar({
         </nav>
 
         {/* Bottom Section: Footer Menu Items & Logout */}
-        <div className="p-3 border-t border-line-1 bg-surface-2 space-y-1">
+        <div className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-line-2 bg-surface-2/85 space-y-1">
           {footer.map((item) => {
             const active = isMenuActive(item.route);
             return (
@@ -277,14 +284,14 @@ function Sidebar({
                 title={item.englishTooltip}
                 data-menu-id={item.id}
                 className={cn(
-                  "relative flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-all",
+                  "relative flex items-center gap-2.5 px-3 py-2 min-h-[42px] rounded-xl text-[13px] lg:text-xs transition-all",
                   active
-                    ? "text-text bg-accent/15 border border-accent/30"
-                    : "text-muted hover:text-text hover:bg-surface-1 border border-transparent"
+                    ? "text-text bg-accent/18 border border-accent/35 font-semibold"
+                    : "text-text/85 hover:text-text hover:bg-surface-2 border border-transparent font-medium"
                 )}
               >
-                {renderMenuIcon(item.iconName, "w-4 h-4 shrink-0")}
-                <span className="font-medium truncate">{item.titleBn}</span>
+                {renderMenuIcon(item.iconName, "w-4 h-4 shrink-0 text-accent")}
+                <span className="truncate">{item.titleBn}</span>
               </Link>
             );
           })}
@@ -292,10 +299,10 @@ function Sidebar({
           <button
             type="button"
             onClick={handleLogout}
-            className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-all w-full text-bad hover:text-bad-text hover:bg-bad-soft border border-transparent hover:border-bad-line cursor-pointer"
+            className="flex items-center gap-2.5 px-3 py-2 min-h-[42px] rounded-xl text-[13px] lg:text-xs transition-all w-full text-bad-text hover:bg-bad-soft border border-transparent hover:border-bad-line cursor-pointer font-semibold"
           >
             <LogOut className="w-4 h-4 shrink-0" />
-            <span className="font-medium">লগআউট</span>
+            <span>লগআউট</span>
           </button>
         </div>
       </aside>
@@ -310,7 +317,7 @@ function ProtectedShellInner() {
   const [badgeCounts, setBadgeCounts] = useState({ care: 0, reports: 0, voice: 0 });
 
   const location = useLocation();
-  const { user, isAdmin, isCoordinator, hasPermission } = useAuth();
+  const { user, isAdmin, isCoordinator, hasPermission, featureFlags } = useAuth();
   const { stats: careStats } = useCareRadar();
 
   useEffect(() => {
@@ -345,13 +352,17 @@ function ProtectedShellInner() {
   if (!user) return null;
 
   const canAiCenter = isAdmin || user.role === 'member' || hasPermission('useVoiceUpdate');
+  const memberFourthRoute = featureFlags.featureIslamicQa ? '/islamic-qa' : '/my-time';
+  const memberFourthActive = featureFlags.featureIslamicQa
+    ? location.pathname.startsWith('/islamic-qa')
+    : location.pathname.startsWith('/my-time');
 
   return (
     <TourProvider onSetMobileMenuOpen={setIsMobileMenuOpen}>
-      <div className="min-h-screen flex flex-col text-text font-sans relative">
+      <div className="min-h-screen flex flex-col text-text font-sans relative overflow-x-clip">
         <ForestBackdrop />
 
-        <div className="flex flex-1 relative z-10">
+        <div className="flex flex-1 relative">
           <Sidebar
             isOpen={isMobileMenuOpen}
             onClose={() => setIsMobileMenuOpen(false)}
@@ -360,20 +371,21 @@ function ProtectedShellInner() {
 
           <div className="flex-1 lg:pl-[280px] flex flex-col min-w-0">
             {/* Floating Glass Top Header with ⌘K Search, Permanent + নতুন যোগ করুন & Tools */}
-            <div className="sticky top-0 z-30 px-3 sm:px-6 md:px-8 pt-3 sm:pt-4 no-print">
-              <header className="glass rounded-[20px] flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 py-2.5 max-w-6xl mx-auto">
+            <div className="sticky top-0 z-30 px-3 sm:px-6 md:px-8 pt-2.5 sm:pt-4 no-print">
+              <header className="max-lg:bg-surface-solid/95 max-lg:backdrop-blur-md max-lg:border max-lg:border-line-2 max-lg:shadow-lg lg:glass rounded-[20px] flex items-center justify-between gap-2 sm:gap-3 px-2.5 sm:px-5 py-2 max-w-6xl mx-auto">
                 <div className="flex items-center gap-2 shrink-0 lg:hidden">
                   <button
                     type="button"
                     onClick={() => setIsMobileMenuOpen(true)}
-                    className="min-w-[44px] min-h-[44px] -ml-1 text-text rounded-xl hover:bg-surface-2 transition-colors flex items-center justify-center"
+                    className="min-w-[40px] min-h-[40px] px-2 text-text bg-surface-2/80 border border-line-1 rounded-xl hover:bg-surface-3 transition-colors flex items-center justify-center gap-1.5"
                     aria-label="মেনু খুলুন"
                   >
                     <Menu className="w-5 h-5" />
+                    <span className="text-xs font-semibold sm:hidden">মেনু</span>
                   </button>
                 </div>
 
-                <div className="flex-1 flex items-center justify-end lg:justify-between gap-2 sm:gap-3 min-w-0">
+                <div className="flex-1 flex items-center justify-end lg:justify-between gap-1.5 sm:gap-3 min-w-0">
                   <GlobalSearchBar />
 
                   <div data-tour="header-tools" className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-xs">
@@ -385,7 +397,7 @@ function ProtectedShellInner() {
                     {canAiCenter && (
                       <Link
                         to="/ai-dashboard"
-                        className="hidden xl:flex whitespace-nowrap shrink-0 px-3 py-1.5 rounded-full bg-accent/14 hover:bg-accent/22 border border-accent/35 text-accent-strong font-medium items-center gap-1.5 transition-all"
+                        className="hidden 2xl:flex whitespace-nowrap shrink-0 px-3 py-1.5 rounded-full bg-accent/14 hover:bg-accent/22 border border-accent/35 text-accent-strong font-medium items-center gap-1.5 transition-all"
                       >
                         <Sparkles className="w-3.5 h-3.5 text-accent" />
                         <span>ভয়েস ও এআই</span>
@@ -400,7 +412,7 @@ function ProtectedShellInner() {
               </header>
             </div>
 
-            <main className="flex-1 px-4 sm:px-6 md:px-8 py-5 sm:py-6 pb-24 lg:pb-8 flex flex-col min-w-0 overflow-x-hidden">
+            <main className="relative z-10 flex-1 px-4 sm:px-6 md:px-8 py-5 sm:py-6 pb-36 lg:pb-8 flex flex-col min-w-0 overflow-x-hidden">
               <div className="flex-1 w-full max-w-6xl mx-auto">
                 <FirstLoginThemePrompt />
                 <Suspense fallback={<PageFallback />}>
@@ -423,7 +435,9 @@ function ProtectedShellInner() {
                     <Route path="/categories" element={<Categories />} />
                     <Route path="/activities" element={<Activities />} />
                     <Route path="/analytics" element={<Analytics />} />
+                    <Route path="/islamic-qa" element={<IslamicQa />} />
                     <Route path="/admin/accounts" element={isAdmin ? <AdminAccounts /> : <Navigate to="/my-dashboard" replace />} />
+                    <Route path="/admin/knowledge-base" element={isAdmin ? <AdminKnowledgeBase /> : <Navigate to="/my-dashboard" replace />} />
                     <Route path="/settings" element={isAdmin ? <SettingsPage /> : <Navigate to="/my-dashboard" replace />} />
                     <Route path="*" element={<Navigate to="/" replace />} />
                   </Routes>
@@ -433,34 +447,44 @@ function ProtectedShellInner() {
           </div>
         </div>
 
-        {/* Compact Mobile Bottom Navigation for ALL roles (<= 60px height) with Center Floating + Button */}
+        {/* High-Contrast Mobile Bottom Navigation for ALL roles with Center Floating + Button */}
         <nav
           data-tour="mobile-bottom-nav"
           aria-label="মোবাইল নেভিগেশন"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-[58px] bg-bg/95 backdrop-blur-xl border-t border-line-1 px-1 flex items-center justify-around no-print"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-40 min-h-[64px] pb-[env(safe-area-inset-bottom)] bg-surface-solid/98 backdrop-blur-xl border-t border-line-2 shadow-[0_-8px_28px_rgba(0,0,0,0.28)] px-1.5 flex items-center justify-around no-print"
         >
           <Link
             to="/"
             className={cn(
-              "min-w-[54px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 transition-colors",
-              location.pathname === '/' ? "text-accent" : "text-muted hover:text-text"
+              "flex-1 max-w-[74px] min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl px-1 py-1 transition-colors",
+              location.pathname === '/'
+                ? "bg-accent/16 text-accent-strong font-bold"
+                : "text-text/80 hover:text-text font-medium"
             )}
           >
-            <Home className="w-4 h-4" />
-            <span className="text-[10px] font-medium leading-none">হোম</span>
+            <Home className={cn("w-5 h-5", location.pathname === '/' ? "text-accent" : "text-text/75")} />
+            <span className="text-[11px] leading-none whitespace-nowrap">হোম</span>
           </Link>
 
           <Link
             to={isCoordinator ? '/today' : '/my-track'}
             className={cn(
-              "min-w-[54px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 transition-colors",
+              "flex-1 max-w-[78px] min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl px-1 py-1 transition-colors",
               (isCoordinator ? location.pathname === '/today' : location.pathname.startsWith('/my-track'))
-                ? "text-accent"
-                : "text-muted hover:text-text"
+                ? "bg-accent/16 text-accent-strong font-bold"
+                : "text-text/80 hover:text-text font-medium"
             )}
           >
-            {isCoordinator ? <LayoutDashboard className="w-4 h-4" /> : <CheckSquare className="w-4 h-4" />}
-            <span className="text-[10px] font-medium leading-none">
+            {isCoordinator ? (
+              <LayoutDashboard
+                className={cn("w-5 h-5", location.pathname === '/today' ? "text-accent" : "text-text/75")}
+              />
+            ) : (
+              <CheckSquare
+                className={cn("w-5 h-5", location.pathname.startsWith('/my-track') ? "text-accent" : "text-text/75")}
+              />
+            )}
+            <span className="text-[11px] leading-none whitespace-nowrap">
               {isCoordinator ? 'আজকের কাজ' : 'আমার আমল'}
             </span>
           </Link>
@@ -469,23 +493,31 @@ function ProtectedShellInner() {
             type="button"
             onClick={() => setMobileQuickAddOpen(true)}
             aria-label="দ্রুত নতুন যোগ করুন"
-            className="-mt-4 w-12 h-12 rounded-full bg-accent text-bg hover:bg-accent-strong shadow-lg flex items-center justify-center border-2 border-bg cursor-pointer shrink-0"
+            className="-mt-5 w-12 h-12 rounded-full bg-accent text-accent-ink hover:bg-accent-strong shadow-lg flex items-center justify-center ring-4 ring-surface-solid cursor-pointer shrink-0 transition-transform active:scale-95"
           >
             <Plus className="w-5 h-5" />
           </button>
 
           <Link
-            to={isCoordinator ? '/contacts' : '/my-time'}
+            to={isCoordinator ? '/contacts' : memberFourthRoute}
             className={cn(
-              "min-w-[54px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 transition-colors",
-              (isCoordinator ? location.pathname.startsWith('/contacts') : location.pathname.startsWith('/my-time'))
-                ? "text-accent"
-                : "text-muted hover:text-text"
+              "flex-1 max-w-[78px] min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl px-1 py-1 transition-colors",
+              (isCoordinator ? location.pathname.startsWith('/contacts') : memberFourthActive)
+                ? "bg-accent/16 text-accent-strong font-bold"
+                : "text-text/80 hover:text-text font-medium"
             )}
           >
-            {isCoordinator ? <Users className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
-            <span className="text-[10px] font-medium leading-none">
-              {isCoordinator ? 'সদস্য' : 'আমার সময়'}
+            {isCoordinator ? (
+              <Users
+                className={cn("w-5 h-5", location.pathname.startsWith('/contacts') ? "text-accent" : "text-text/75")}
+              />
+            ) : featureFlags.featureIslamicQa ? (
+              <BookOpen className={cn("w-5 h-5", memberFourthActive ? "text-accent" : "text-text/75")} />
+            ) : (
+              <Clock className={cn("w-5 h-5", memberFourthActive ? "text-accent" : "text-text/75")} />
+            )}
+            <span className="text-[11px] leading-none whitespace-nowrap">
+              {isCoordinator ? 'সদস্য' : featureFlags.featureIslamicQa ? 'মাসআলা' : 'আমার সময়'}
             </span>
           </Link>
 
@@ -493,12 +525,14 @@ function ProtectedShellInner() {
             type="button"
             onClick={() => setMobileLauncherOpen(true)}
             className={cn(
-              "min-w-[54px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 transition-colors cursor-pointer",
-              mobileLauncherOpen ? "text-accent" : "text-muted hover:text-text"
+              "flex-1 max-w-[74px] min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl px-1 py-1 transition-colors cursor-pointer",
+              mobileLauncherOpen
+                ? "bg-accent/16 text-accent-strong font-bold"
+                : "text-text/80 hover:text-text font-medium"
             )}
           >
-            <LayoutGrid className="w-4 h-4" />
-            <span className="text-[10px] font-medium leading-none">আরও</span>
+            <LayoutGrid className={cn("w-5 h-5", mobileLauncherOpen ? "text-accent" : "text-text/75")} />
+            <span className="text-[11px] leading-none whitespace-nowrap">আরও</span>
           </button>
         </nav>
 

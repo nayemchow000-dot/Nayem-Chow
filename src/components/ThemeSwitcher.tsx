@@ -73,7 +73,7 @@ export function ThemeSwitcher({ showScaleOnDesktop = true }: { showScaleOnDeskto
                 )}
               >
                 <TwoToneSwatch bg={opt.swatchBg} accent={opt.swatchAccent} />
-                <span className="hidden xl:inline">{opt.shortBn}</span>
+                <span className="hidden 2xl:inline">{opt.shortBn}</span>
               </button>
             );
           })}

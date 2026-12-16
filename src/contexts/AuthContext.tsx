@@ -15,6 +15,11 @@ const DEFAULT_FLAGS: PortalSettings = {
   maxPeoplePerMember: 50,
   requireApprovalForMemberAdded: false,
   requireMonitoringForSupervisor: false,
+  featureIslamicQa: true,
+  islamicQaQuickDailyLimit: 30,
+  islamicQaDeepDailyLimit: 3,
+  islamicQaRetentionDays: 90,
+  islamicQaSearchMonthlyLimit: 4000,
 };
 
 interface AuthContextType {

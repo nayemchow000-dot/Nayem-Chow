@@ -186,6 +186,11 @@ export const portalSettingsUpdateSchema = z.object({
   maxPeoplePerMember: z.coerce.number().int().min(1).max(500).optional(),
   requireApprovalForMemberAdded: z.boolean().optional(),
   requireMonitoringForSupervisor: z.boolean().optional(),
+  featureIslamicQa: z.boolean().optional(),
+  islamicQaQuickDailyLimit: z.coerce.number().int().min(1).max(500).optional(),
+  islamicQaDeepDailyLimit: z.coerce.number().int().min(0).max(50).optional(),
+  islamicQaRetentionDays: z.coerce.number().int().min(7).max(730).optional(),
+  islamicQaSearchMonthlyLimit: z.coerce.number().int().min(0).max(50000).optional(),
 });
 
 const screenTimeCategoriesSchema = z

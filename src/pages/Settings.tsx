@@ -102,6 +102,11 @@ export default function Settings() {
     maxPeoplePerMember: 50,
     requireApprovalForMemberAdded: false,
     requireMonitoringForSupervisor: false,
+    featureIslamicQa: true,
+    islamicQaQuickDailyLimit: 20,
+    islamicQaDeepDailyLimit: 5,
+    islamicQaRetentionDays: 90,
+    islamicQaSearchMonthlyLimit: 4000,
   });
   const [savingPortal, setSavingPortal] = useState(false);
   const [portalSaved, setPortalSaved] = useState(false);
@@ -502,6 +507,97 @@ export default function Settings() {
                   }
                   className="w-24"
                 />
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-line-1 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-accent-strong">
+                  মাসআলা ও প্রশ্নোত্তর (দলিলভিত্তিক এআই)
+                </div>
+                <Link
+                  to="/admin/knowledge-base"
+                  className="text-[11px] text-accent hover:underline flex items-center gap-1"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>জ্ঞানভান্ডার ও ডোমেইন</span>
+                </Link>
+              </div>
+
+              <label className="flex items-center justify-between p-3 rounded-2xl glass-2 cursor-pointer gap-3">
+                <div>
+                  <div className="text-xs font-medium text-text">মাসআলা ও প্রশ্নোত্তর ফিচার চালু রাখুন</div>
+                  <div className="text-[11px] text-muted">সদস্য ও দায়িত্বশীলরা কুরআন-হাদিসের দলিলসহ প্রশ্ন করতে পারবেন</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(portalForm.featureIslamicQa ?? true)}
+                  onChange={(e) => setPortalForm((p) => ({ ...p, featureIslamicQa: e.target.checked }))}
+                  className="w-4 h-4 accent-accent shrink-0"
+                />
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3 rounded-2xl glass-2 space-y-1">
+                  <label className="block text-[11px] text-muted">দৈনিক দ্রুত উত্তর সীমা (প্রতি ইউজার)</label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={200}
+                    value={portalForm.islamicQaQuickDailyLimit ?? 20}
+                    onChange={(e) =>
+                      setPortalForm((p) => ({
+                        ...p,
+                        islamicQaQuickDailyLimit: Math.max(1, Math.min(200, Number(e.target.value) || 20)),
+                      }))
+                    }
+                  />
+                </div>
+                <div className="p-3 rounded-2xl glass-2 space-y-1">
+                  <label className="block text-[11px] text-muted">দৈনিক গভীর গবেষণা সীমা (প্রতি ইউজার)</label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={portalForm.islamicQaDeepDailyLimit ?? 5}
+                    onChange={(e) =>
+                      setPortalForm((p) => ({
+                        ...p,
+                        islamicQaDeepDailyLimit: Math.max(1, Math.min(50, Number(e.target.value) || 5)),
+                      }))
+                    }
+                  />
+                </div>
+                <div className="p-3 rounded-2xl glass-2 space-y-1">
+                  <label className="block text-[11px] text-muted">চ্যাট হিস্ট্রি সংরক্ষণ মেয়াদ (দিন)</label>
+                  <Input
+                    type="number"
+                    min={7}
+                    max={365}
+                    value={portalForm.islamicQaRetentionDays ?? 90}
+                    onChange={(e) =>
+                      setPortalForm((p) => ({
+                        ...p,
+                        islamicQaRetentionDays: Math.max(7, Math.min(365, Number(e.target.value) || 90)),
+                      }))
+                    }
+                  />
+                </div>
+                <div className="p-3 rounded-2xl glass-2 space-y-1">
+                  <label className="block text-[11px] text-muted">মাসিক ওয়েব সার্চ কোটা (সকল ইউজার)</label>
+                  <Input
+                    type="number"
+                    min={50}
+                    max={50000}
+                    value={portalForm.islamicQaSearchMonthlyLimit ?? 4000}
+                    onChange={(e) =>
+                      setPortalForm((p) => ({
+                        ...p,
+                        islamicQaSearchMonthlyLimit: Math.max(50, Math.min(50000, Number(e.target.value) || 4000)),
+                      }))
+                    }
+                  />
+                </div>
               </div>
             </div>
 

@@ -22,7 +22,9 @@ export type MenuIconName =
   | 'care'
   | 'voice'
   | 'followup'
-  | 'plus';
+  | 'plus'
+  | 'islamic_qa'
+  | 'knowledge_base';
 
 export interface MenuAuthContext {
   role: UserRole;
@@ -242,6 +244,24 @@ export const COORDINATOR_MENU_ITEMS: MenuItemDef[] = [
     ],
   },
   {
+    id: 'islamic_qa',
+    titleBn: 'মাসআলা ও প্রশ্নোত্তর',
+    actionSubtitleBn: 'জ্ঞানভান্ডার · FAQ · দলিল',
+    englishTooltip: 'Evidence-Grounded Islamic Q&A',
+    route: '/islamic-qa',
+    matchPrefixes: ['/islamic-qa'],
+    iconName: 'islamic_qa',
+    roles: ['admin', 'responsible'],
+    featureFlagKey: 'featureIslamicQa',
+    keywords: ['মাসআলা', 'প্রশ্নোত্তর', 'ফতোয়া', 'দলিল', 'কুরআন', 'হাদিস', 'জ্ঞানভান্ডার', 'faq', 'islamic qa', 'masala', 'fatwa'],
+    pageActions: [
+      { id: 'qa_voice', label: 'ভয়েসে প্রশ্ন', actionEvent: 'open_voice_center', variant: 'accent' },
+      { id: 'qa_kb_browse', label: 'জ্ঞানভান্ডার ও দলিল', route: '/islamic-qa?tab=kb' },
+      { id: 'qa_faq_tab', label: 'যাচাইকৃত FAQ', route: '/islamic-qa?tab=faq' },
+      { id: 'qa_kb_admin', label: 'অ্যাডমিন KB পরিচালনা', route: '/admin/knowledge-base', roles: ['admin'] },
+    ],
+  },
+  {
     id: 'monitoring',
     titleBn: 'মনিটরিং ও রিপোর্ট',
     actionSubtitleBn: 'রিপোর্ট · সম্মতি · স্ক্রিন টাইম',
@@ -288,6 +308,17 @@ export const COORDINATOR_MENU_ITEMS: MenuItemDef[] = [
       { id: 'members_link', label: 'সদস্য ও পরিচিতজন', route: '/contacts' },
       { id: 'portal_settings', label: 'সিস্টেম সেটিংস', route: '/settings' },
     ],
+  },
+  {
+    id: 'knowledge_base',
+    titleBn: 'জ্ঞানভান্ডার ও FAQ',
+    actionSubtitleBn: 'উৎস · ডোমেইন · ফিডব্যাক',
+    englishTooltip: 'Islamic Knowledge Base & Admin',
+    route: '/admin/knowledge-base',
+    matchPrefixes: ['/admin/knowledge-base'],
+    iconName: 'knowledge_base',
+    roles: ['admin'],
+    keywords: ['জ্ঞানভান্ডার', 'ফতোয়া', 'ডোমেইন', 'উৎস', 'পিডিএফ', 'knowledge base', 'kb', 'faq'],
   },
   {
     id: 'settings',
@@ -452,6 +483,24 @@ export const MEMBER_MENU_ITEMS: MenuItemDef[] = [
     pageActions: [
       { id: 'prof_privacy', label: 'গোপনীয়তা ও শেয়ারিং', route: '/my-settings', variant: 'accent' },
       { id: 'prof_tour', label: 'অ্যাপ ট্যুর দেখুন', actionEvent: 'start_tour' },
+    ],
+  },
+  {
+    id: 'islamic_qa',
+    titleBn: 'মাসআলা ও প্রশ্নোত্তর',
+    actionSubtitleBn: 'জ্ঞানভান্ডার · FAQ · দলিল',
+    englishTooltip: 'Evidence-Grounded Islamic Q&A & Knowledge Base',
+    route: '/islamic-qa',
+    matchPrefixes: ['/islamic-qa'],
+    iconName: 'islamic_qa',
+    roles: ['member'],
+    featureFlagKey: 'featureIslamicQa',
+    keywords: ['মাসআলা', 'প্রশ্নোত্তর', 'দলিল', 'কুরআন', 'হাদিস', 'ফতোয়া', 'জ্ঞানভান্ডার', 'faq', 'islamic qa', 'masala'],
+    pageActions: [
+      { id: 'member_qa_voice', label: 'ভয়েসে প্রশ্ন', actionEvent: 'open_voice_center', variant: 'accent' },
+      { id: 'member_qa_kb', label: 'জ্ঞানভান্ডার ও দলিল', route: '/islamic-qa?tab=kb' },
+      { id: 'member_qa_faq', label: 'যাচাইকৃত FAQ', route: '/islamic-qa?tab=faq' },
+      { id: 'member_qa_scholar', label: 'আলেমকে জিজ্ঞেস', route: '/islamic-qa?tab=scholar' },
     ],
   },
   {
@@ -645,6 +694,25 @@ export const COORDINATOR_LAUNCHER_GROUPS: LauncherGroupCard[] = [
         ],
       },
       {
+        id: 'room_islamic_qa',
+        menuId: 'islamic_qa',
+        titleBn: 'মাসআলা ও প্রশ্নোত্তর',
+        descriptionBn: 'কুরআন, সহিহ হাদিস ও প্রামাণ্য ফিকহ থেকে দলিলসহ উত্তর জানুন',
+        route: '/islamic-qa',
+        iconName: 'islamic_qa',
+        roles: ['admin', 'responsible'],
+        featureFlagKey: 'featureIslamicQa',
+        quickAdd: {
+          label: 'প্রশ্ন করুন',
+          route: '/islamic-qa',
+          roles: ['admin', 'responsible'],
+        },
+        chips: [
+          { id: 'c_qa_chat', label: 'মাসআলা জিজ্ঞেস করুন', route: '/islamic-qa', keywords: ['মাসআলা', 'প্রশ্ন'] },
+          { id: 'c_qa_faq', label: 'যাচাইকৃত FAQ', route: '/islamic-qa', keywords: ['ফতোয়া', 'দলিল'] },
+        ],
+      },
+      {
         id: 'room_voice_help',
         menuId: 'help',
         titleBn: 'সহায়তা ও ভয়েস গাইড',
@@ -738,6 +806,20 @@ export const COORDINATOR_LAUNCHER_GROUPS: LauncherGroupCard[] = [
           { id: 'c_set_tour', label: 'ট্যুর পরিসংখ্যান', route: '/settings', keywords: ['ট্যুর'] },
         ],
       },
+      {
+        id: 'room_knowledge_base',
+        menuId: 'knowledge_base',
+        titleBn: 'জ্ঞানভান্ডার ও FAQ',
+        descriptionBn: 'কুরআন-হাদিস ও ফিকহ দলিল, বিশ্বস্ত ডোমেইন ও ফিডব্যাক কিউ পরিচালনা করুন',
+        route: '/admin/knowledge-base',
+        iconName: 'knowledge_base',
+        roles: ['admin'],
+        chips: [
+          { id: 'c_kb_upload', label: 'দলিল আপলোড', route: '/admin/knowledge-base', keywords: ['আপলোড', 'দলিল'] },
+          { id: 'c_kb_domains', label: 'বিশ্বস্ত ডোমেইন', route: '/admin/knowledge-base', keywords: ['ডোমেইন'] },
+          { id: 'c_kb_feedback', label: 'ফিডব্যাক ও FAQ', route: '/admin/knowledge-base', keywords: ['ফিডব্যাক', 'faq'] },
+        ],
+      },
     ],
   },
 ];
@@ -829,6 +911,22 @@ export const MEMBER_LAUNCHER_ROOMS: LauncherRoom[] = [
       { id: 'm_p_toggle', label: 'মনিটরিং ON/OFF', route: '/my-settings', keywords: ['মনিটরিং'] },
       { id: 'm_p_who', label: 'এখন কারা দেখছে', route: '/my-settings', keywords: ['শেয়ারিং'] },
       { id: 'm_p_hist', label: 'পরিবর্তন ইতিহাস', route: '/my-settings', keywords: ['ইতিহাস'] },
+    ],
+  },
+  {
+    id: 'm_room_islamic_qa',
+    menuId: 'islamic_qa',
+    titleBn: 'মাসআলা, জ্ঞানভান্ডার ও FAQ',
+    descriptionBn: 'কুরআন, সহিহ হাদিস ও ফিকহ দলিল, যাচাইকৃত FAQ এবং আলেম পরামর্শ',
+    route: '/islamic-qa',
+    iconName: 'islamic_qa',
+    roles: ['member'],
+    featureFlagKey: 'featureIslamicQa',
+    quickAdd: { label: 'প্রশ্ন করুন', route: '/islamic-qa', roles: ['member'] },
+    chips: [
+      { id: 'm_qa_ask', label: 'মাসআলা জিজ্ঞেস', route: '/islamic-qa', keywords: ['মাসআলা', 'প্রশ্ন'] },
+      { id: 'm_qa_kb', label: 'জ্ঞানভান্ডার ও দলিল', route: '/islamic-qa?tab=kb', keywords: ['জ্ঞানভান্ডার', 'দলিল'] },
+      { id: 'm_qa_faq', label: 'যাচাইকৃত FAQ', route: '/islamic-qa?tab=faq', keywords: ['ফতোয়া', 'faq'] },
     ],
   },
   {
@@ -947,6 +1045,16 @@ export const GLOBAL_QUICK_ADD_ITEMS: QuickAddItem[] = [
     roles: ['member'],
     featureFlagKey: 'featureMemberAddPeople',
     keywords: ['নতুন সদস্য যোগ', 'আমার তত্ত্বাবধানে', 'সদস্য যোগ'],
+  },
+  {
+    id: 'qa_ask_islamic_qa',
+    labelBn: 'মাসআলা জিজ্ঞেস করুন',
+    subtitleBn: 'দলিলভিত্তিক কুরআন-হাদিস ও ফিকহ উত্তর',
+    iconName: 'islamic_qa',
+    route: '/islamic-qa',
+    roles: ['admin', 'responsible', 'member'],
+    featureFlagKey: 'featureIslamicQa',
+    keywords: ['মাসআলা', 'প্রশ্নোত্তর', 'ফতোয়া', 'দলিল', 'islamic qa'],
   },
 ];
 
@@ -1119,6 +1227,10 @@ export function getBreadcrumbs(
     crumbs.push({ label: 'গোপনীয়তা ও শেয়ারিং' });
   } else if (pathname.startsWith('/my-dashboard')) {
     crumbs.push({ label: 'আমার প্রোফাইল' });
+  } else if (pathname.startsWith('/islamic-qa')) {
+    crumbs.push({ label: 'মাসআলা ও প্রশ্নোত্তর' });
+  } else if (pathname.startsWith('/admin/knowledge-base')) {
+    crumbs.push({ label: 'জ্ঞানভান্ডার ও FAQ' });
   }
 
   return crumbs;

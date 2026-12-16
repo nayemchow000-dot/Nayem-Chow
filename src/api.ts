@@ -22,6 +22,7 @@ import {
 } from './lib/accessControl';
 import { portalRouter } from './lib/portalRoutes';
 import { circleRouter } from './lib/circleRoutes';
+import { islamicQaRouter } from './lib/islamicQaRoutes';
 import { recomputeCareForContact } from './lib/careRadar';
 import { normalizeBdPhone, sanitizePlainText, isLikelySamePersonName } from './lib/circleUtils';
 import { getDhakaDateStr, toBanglaDigits } from './lib/dhakaTime';
@@ -54,6 +55,7 @@ apiRouter.use('/ai', aiLimiter);
 apiRouter.use('/voice', voiceLimiter);
 apiRouter.use('/', portalRouter);
 apiRouter.use('/', circleRouter);
+apiRouter.use('/', islamicQaRouter);
 
 apiRouter.get('/health', (req, res) => {
   res.json({ status: 'ok' });

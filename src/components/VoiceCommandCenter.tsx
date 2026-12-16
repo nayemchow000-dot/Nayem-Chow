@@ -481,13 +481,13 @@ export default function VoiceCommandCenter() {
         'কেয়ার রাডার দেখাও',
         'নতুন ভাই যোগ করো: হাসান, এলাকা কোটবাড়ি',
         'আজ তারেক ভাইকে ফলো-আপ দিয়েছি',
-        'এই সপ্তাহের সারসংক্ষেপ দেখাও',
+        'মাসআলা: সফরে নামাজ কসর কখন পড়ব?',
       ]
     : [
         'নতুন সদস্য যোগ করো, নাম রাকিব, এলাকা রামপুর',
         'রাকিবের আজ ফজরের জামাত হয়েছে',
         'আজ কার আমল রেকর্ড বাকি?',
-        'রাকিবকে কাল ফোন করতে হবে',
+        'মাসআলা: সফরে নামাজ কসর কখন পড়ব?',
       ];
 
   const formatTimer = (sec: number) => {
@@ -498,20 +498,20 @@ export default function VoiceCommandCenter() {
 
   return (
     <>
-      {/* Floating Mic Trigger Button (Left-docked so it never collides with Mobile Nav or Bottom-Right DawahChatbot) */}
-      <div className="fixed bottom-[70px] left-4 lg:bottom-5 lg:left-[288px] z-40 no-print flex items-center gap-2">
+      {/* Floating Mic Trigger Button (Left-docked above Mobile Nav and below Sidebar/Sheets) */}
+      <div className="fixed bottom-[74px] left-3 lg:bottom-5 lg:left-[288px] z-30 no-print flex items-center gap-2">
         <button
           type="button"
           data-tour="floating-voice-btn"
           onClick={handleToggleMic}
           title="ভয়েস কমান্ড সেন্টার (Ctrl/⌘ + Shift + V)"
           aria-label="ভয়েস কমান্ড সেন্টার"
-          className={`group relative h-12 px-4 rounded-full flex items-center gap-2.5 text-xs font-semibold transition-all shadow-lg ${
+          className={`group relative h-11 sm:h-12 px-3.5 sm:px-4 rounded-full flex items-center gap-2 text-xs font-semibold transition-all shadow-lg cursor-pointer ${
             isListening
               ? 'bg-rose-600 text-white border border-bad-line shadow-[0_0_24px_rgba(244,63,94,0.45)]'
               : isOpen
               ? 'forest-btn-primary border border-accent-strong/50'
-              : 'glass border border-accent/40 text-text hover:border-accent/75 hover:bg-accent/18'
+              : 'max-lg:bg-surface-solid/95 lg:glass border border-accent/45 text-text hover:border-accent/75 hover:bg-accent/18'
           }`}
         >
           {isListening && (
@@ -529,7 +529,7 @@ export default function VoiceCommandCenter() {
         <div
           role="dialog"
           aria-label="ভয়েস কমান্ড সেন্টার"
-          className="fixed bottom-[126px] left-3 right-3 sm:left-4 sm:right-auto sm:w-[430px] lg:bottom-20 lg:left-[288px] z-50 no-print glass-modal rounded-[24px] flex flex-col max-h-[80vh] overflow-hidden"
+          className="fixed bottom-[128px] left-3 right-3 sm:left-4 sm:right-auto sm:w-[430px] lg:bottom-20 lg:left-[288px] z-[75] no-print glass-modal rounded-[24px] flex flex-col max-h-[75vh] sm:max-h-[80vh] overflow-hidden"
         >
           {/* Header */}
           <div className="px-4 py-3 border-b border-line-1 flex items-center justify-between gap-2">
@@ -877,6 +877,51 @@ export default function VoiceCommandCenter() {
                         <ArrowUpRight className="w-3 h-3 text-accent" />
                       </button>
                     ))}
+                  </div>
+                )}
+
+                {/* Islamic QA compact preview card */}
+                {commandResult.data?.qaAnswer && (
+                  <div className="p-2.5 rounded-xl bg-surface-1 border border-line-1 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-accent/15 text-accent-strong border border-accent/30">
+                        {commandResult.data.qaAnswer.verificationStatus === 'scholar_verified'
+                          ? 'আলেম যাচাইকৃত'
+                          : commandResult.data.qaAnswer.verificationStatus === 'verified'
+                          ? 'দলিল যাচাইকৃত'
+                          : commandResult.data.qaAnswer.verificationStatus === 'partial'
+                          ? 'আংশিক যাচাইকৃত'
+                          : commandResult.data.qaAnswer.verificationStatus === 'crisis'
+                          ? 'জরুরি সহায়তা'
+                          : commandResult.data.qaAnswer.verificationStatus === 'refused'
+                          ? 'নিরাপত্তা নীতি'
+                          : 'আরও দলিল প্রয়োজন'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsOpen(false);
+                          navigate(commandResult.data?.route || '/islamic-qa');
+                        }}
+                        className="text-[11px] text-accent-strong hover:underline flex items-center gap-1 font-medium"
+                      >
+                        <span>বিস্তারিত দলিল দেখুন</span>
+                        <ArrowUpRight className="w-3 h-3" />
+                      </button>
+                    </div>
+                    {Array.isArray(commandResult.data.qaAnswer.evidence) &&
+                      commandResult.data.qaAnswer.evidence.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {commandResult.data.qaAnswer.evidence.slice(0, 3).map((ev: any, idx: number) => (
+                            <span
+                              key={idx}
+                              className="text-[10px] px-2 py-0.5 rounded-md bg-surface-2 text-muted border border-line-1"
+                            >
+                              {ev.ref}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                   </div>
                 )}
 

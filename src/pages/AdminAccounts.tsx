@@ -104,6 +104,7 @@ export default function AdminAccounts() {
               : newRole === 'member'
               ? {
                   addPeople: newPerms.addPeople !== false,
+                  answerQuestions: Boolean(newPerms.answerQuestions),
                   ...(typeof newPerms.maxPeopleLimit === 'number' && newPerms.maxPeopleLimit > 0
                     ? { maxPeopleLimit: newPerms.maxPeopleLimit }
                     : {}),
@@ -140,6 +141,7 @@ export default function AdminAccounts() {
             : editRole === 'member'
             ? {
                 addPeople: editPerms.addPeople !== false,
+                answerQuestions: Boolean(editPerms.answerQuestions),
                 ...(typeof editPerms.maxPeopleLimit === 'number' && editPerms.maxPeopleLimit > 0
                   ? { maxPeopleLimit: editPerms.maxPeopleLimit }
                   : {}),
@@ -487,6 +489,15 @@ export default function AdminAccounts() {
                       className="w-4 h-4 accent-accent"
                     />
                   </label>
+                  <label className="flex items-center justify-between cursor-pointer">
+                    <span className="text-text/90">ইসলামি প্রশ্নের যাচাইকৃত উত্তর দিতে পারবে (আলেম ডেস্ক)</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editPerms.answerQuestions)}
+                      onChange={(e) => setEditPerms((prev) => ({ ...prev, answerQuestions: e.target.checked }))}
+                      className="w-4 h-4 accent-accent"
+                    />
+                  </label>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-muted">ব্যক্তিগত সর্বোচ্চ সীমা (খালি = ডিফল্ট)</span>
                     <input
@@ -708,6 +719,15 @@ export default function AdminAccounts() {
                       type="checkbox"
                       checked={newPerms.addPeople !== false}
                       onChange={(e) => setNewPerms((prev) => ({ ...prev, addPeople: e.target.checked }))}
+                      className="w-4 h-4 accent-accent"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between cursor-pointer">
+                    <span className="text-text/85">ইসলামি প্রশ্নের যাচাইকৃত উত্তর দিতে পারবে (আলেম ডেস্ক)</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(newPerms.answerQuestions)}
+                      onChange={(e) => setNewPerms((prev) => ({ ...prev, answerQuestions: e.target.checked }))}
                       className="w-4 h-4 accent-accent"
                     />
                   </label>

@@ -52,7 +52,8 @@ import {
 } from "./voiceEntities";
 import { getDhakaDateStr, computeProductiveMinutes, formatDhakaDisplayDateBn } from "./dhakaTime";
 import { completeCareTaskAndGenerateNext, recomputeCareForContact } from "./careRadar";
-import { STAGES } from "../types";
+import { askIslamicQuestion, checkAndEnforceDailyQuota } from "./islamicQa";
+import { STAGES, type IslamicMadhhab } from "../types";
 
 // ==========================================
 // 1. STRICT ZOD INTENT REGISTRY
@@ -76,6 +77,7 @@ export const NAV_TARGET_ROUTES: Record<string, string> = {
   settings: "/settings",
   admin_accounts: "/admin/accounts",
   help: "/help",
+  islamic_qa: "/islamic-qa",
 };
 
 const navigateSchema = z.object({
@@ -97,6 +99,7 @@ const navigateSchema = z.object({
     "settings",
     "admin_accounts",
     "help",
+    "islamic_qa",
   ]),
 });
 
@@ -208,6 +211,11 @@ const circleAddFollowupSchema = z.object({
   dateExpression: z.string().trim().max(80).optional().nullable(),
   topic: z.string().trim().max(300).optional().nullable(),
   nextAction: z.string().trim().max(300).optional().nullable(),
+});
+
+const islamicQaAskSchema = z.object({
+  question: z.string().trim().min(2).max(1000),
+  madhhab: z.enum(["hanafi", "all", "shafii", "maliki", "hanbali"]).optional().default("hanafi"),
 });
 
 // ==========================================
@@ -488,6 +496,18 @@ const VOICE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
       required: ["memberQuery"],
     },
   },
+  {
+    name: "islamic_qa_ask",
+    description: "Answer a verified evidence-backed Islamic jurisprudence (Masalah / Fiqh / Quran / Hadith / Dawah) question in Bengali ('মাসআলা: সফরে নামাজ কসর কখন পড়ব?', 'ভুলে খেয়ে ফেললে রোজা ভাঙবে কিনা?').",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        question: { type: Type.STRING, description: "The Bengali Islamic question." },
+        madhhab: { type: Type.STRING, description: "Optional madhhab: hanafi, all, shafii, maliki, or hanbali." },
+      },
+      required: ["question"],
+    },
+  },
 ];
 
 export interface VoiceClientAction {
@@ -536,6 +556,7 @@ const MEMBER_ALLOWED_INTENTS = new Set([
   "summary_report",
   "help_commands",
   "refuse_delete",
+  "islamic_qa_ask",
 ]);
 
 const MEMBER_ALLOWED_NAV_TARGETS = new Set([
@@ -548,26 +569,27 @@ const MEMBER_ALLOWED_NAV_TARGETS = new Set([
   "ai_dashboard",
   "dashboard", // MemberHome Launcher on /
   "help",
+  "islamic_qa",
 ]);
 
 function buildHelpReply(role: ResolvedAuthUser["role"]): string {
   if (role === "member") {
     return (
       "আপনি বলতে পারেন:\n" +
+      "• মাসআলা ও প্রশ্নোত্তর: “মাসআলা: সফরে নামাজ কসর কখন পড়ব?”\n" +
       "• আমার আমল: “আজ ফজরের জামাতে গিয়েছি”, “আজকের রিপোর্ট জমা দাও”\n" +
       "• আমার তত্ত্বাবধানে: “নতুন সদস্য যোগ করো, নাম রাকিব, এলাকা রামপুর”\n" +
       "• তত্ত্বাবধানের আমল: “রাকিবের আজ ফজরের জামাত হয়েছে” বা “আজ কার আমল রেকর্ড বাকি?”\n" +
-      "• ফলোআপ ও নোট: “রাকিবকে কাল ফোন করতে হবে”, “নোটে লেখো ...”\n" +
-      "• পেজ ও থিম: “আমার তত্ত্বাবধানে যাও”, “আমার টাইম পেজে যাও”"
+      "• পেজ ও থিম: “মাসআলা পেজে যাও”, “আমার তত্ত্বাবধানে যাও”"
     );
   }
   return (
     "আপনি বলতে পারেন:\n" +
+    "• মাসআলা ও প্রশ্নোত্তর: “মাসআলা: সফরে নামাজ কসর কখন পড়ব?”\n" +
     "• নেভিগেশন: “সদস্য তালিকায় যাও”, “কেয়ার/মনিটরিং দেখাও”, “থিম বদলাও”\n" +
     "• সদস্য: “করিম ভাইয়ের প্রোফাইল খোলো”, “নতুন ভাই যোগ করো রহিম, এলাকা কোটবাড়ি”\n" +
     "• আপডেট: “তারিক ভাইকে স্টেজ ৫-এ নাও”, “শুক্রবারের ফলো-আপ যোগ করো”\n" +
-    "• কেয়ার রাডার: “আজ কার খোঁজ নেওয়া দরকার?”, “করেছি”, “৩ দিন পর মনে করাও”\n" +
-    "• আমার ট্র্যাক: “আজ ফজরের জামাতে গিয়েছি”, “রিপোর্ট জমা দাও”, “সাপ্তাহিক সারসংক্ষেপ”"
+    "• কেয়ার রাডার: “আজ কার খোঁজ নেওয়া দরকার?”, “করেছি”, “৩ দিন পর মনে করাও”"
   );
 }
 
@@ -605,6 +627,15 @@ function deterministicIntentFallback(text: string): {
   }
   if (/(?:ট্যুর|গাইড)\s*(?:বাদ|বন্ধ|শেষ|স্কিপ|skip|stop|close)/i.test(raw)) {
     return { intent: "tour_control", args: { action: "skip" }, confidence: 0.95 };
+  }
+
+  if (/(?:মাসআলা|প্রশ্নোত্তর)\s*(?:পেজ|পাতা).*(?:যাও|খোলো|দেখাও)/i.test(raw)) {
+    return { intent: "navigate_page", args: { target: "islamic_qa" }, confidence: 0.93 };
+  }
+
+  if (/^(?:মাসআলা|প্রশ্ন)\s*[:ঃ]/i.test(raw) || /(?:কসর|যাকাত.*নিসাব|ওযু\s*ভাঙ|রোজা\s*ভাঙ|সহু\s*সিজদা|মাসেহ|জায়েজ\s*কিনা|হারাম\s*কিনা|হুকুম\s*কী|দলিল\s*কী|ইসলামে.*বিধান)/i.test(raw)) {
+    const cleanQ = raw.replace(/^(?:মাসআলা|প্রশ্ন)\s*[:ঃ]\s*/i, "").trim() || raw;
+    return { intent: "islamic_qa_ask", args: { question: cleanQ, madhhab: "hanafi" }, confidence: 0.94 };
   }
 
   if (/(?:সাহায্য|হেল্প|ট্যুর)\s*(?:পেজ|পাতা).*(?:যাও|খোলো|দেখাও)/i.test(raw)) {
@@ -794,6 +825,7 @@ function deterministicIntentFallback(text: string): {
     if (/অ্যানালিটিক্স|analytics|গ্রোথ/i.test(raw)) return { intent: "navigate_page", args: { target: "analytics" }, confidence: 0.88 };
     if (/ক্যাটাগরি|categories/i.test(raw)) return { intent: "navigate_page", args: { target: "categories" }, confidence: 0.88 };
     if (/কার্যক্রম|অ্যাক্টিভিটি|activities/i.test(raw)) return { intent: "navigate_page", args: { target: "activities" }, confidence: 0.88 };
+    if (/মাসআলা|প্রশ্নোত্তর|islamic qa/i.test(raw)) return { intent: "navigate_page", args: { target: "islamic_qa" }, confidence: 0.92 };
     if (/এআই|ai center|ভয়েস সেন্টার|ai ড্যাশবোর্ড/i.test(raw)) return { intent: "navigate_page", args: { target: "ai_dashboard" }, confidence: 0.88 };
     if (/সদস্য তালিকা|মেম্বার তালিকা|সব সদস্য|সদস্য ও পরিচিতজন|contacts/i.test(raw)) return { intent: "navigate_page", args: { target: "contacts" }, confidence: 0.9 };
     if (/আজকের\s*কাজ|প্রায়োরিটি|priority|today/i.test(raw)) return { intent: "navigate_page", args: { target: "today" }, confidence: 0.9 };
@@ -896,6 +928,7 @@ Given the user's Bengali voice transcript (which may have ASR noise, typos, or c
   * "[Member Name] আজ ফজর জামাতে পড়েছে" / "[Name] মসজিদে এসেছে" => log_salah_or_activity(memberQuery="[Member Name]", ...).
   * "আজ আমি ফজর জামাতে পড়েছি" / "তিলাওয়াত করেছি ও তাহাজ্জুদ পড়েছি" (no other brother named) => my_track_log_items.
 - NEVER invent member names or dates not implied by the text.
+- If the user asks an Islamic jurisprudence, Quran, Hadith, Halal/Haram, Prayer/Fasting/Zakat, or Dawah methodology question (especially starting with "মাসআলা:"), ALWAYS call "islamic_qa_ask".
 - If the user asks to delete/remove/erase any record/member/account, ALWAYS call "refuse_delete".`;
 
   for (const model of candidateModels) {
@@ -1143,6 +1176,114 @@ export async function processVoiceCommand(params: {
         needsConfirmation: false,
         spokenReply: replyMap[tourAction] || "ট্যুর নির্দেশ কার্যকর করা হয়েছে।",
         clientAction: { type: "tour_control", tourAction },
+        latencyMs,
+      };
+    }
+
+    // 1c. ISLAMIC QA VOICE ASK ("মাসআলা জিজ্ঞাসা")
+    if (intent === "islamic_qa_ask") {
+      const flags = await getPortalFeatureFlags();
+      if (!flags.featureIslamicQa && params.user.role !== "admin") {
+        const reply = "মাসআলা ও প্রশ্নোত্তর ফিচারটি বর্তমানে বন্ধ রয়েছে।";
+        const latencyMs = Date.now() - startedAt;
+        const logId = await writeVoiceLog({
+          user: params.user,
+          transcript,
+          intent,
+          entities: args,
+          confidence,
+          status: "refused",
+          latencyMs,
+        });
+        return {
+          logId,
+          transcript,
+          intent,
+          entities: args,
+          confidence,
+          status: "refused",
+          needsConfirmation: false,
+          spokenReply: reply,
+          latencyMs,
+        };
+      }
+
+      const valid = islamicQaAskSchema.safeParse(args);
+      const cleanQuestion = (valid.success ? valid.data.question : transcript)
+        .replace(/^(?:মাসআলা|প্রশ্ন)\s*[:ঃ]\s*/i, "")
+        .trim();
+      const madhhab: IslamicMadhhab = valid.success ? valid.data.madhhab : "hanafi";
+
+      const quota = await checkAndEnforceDailyQuota(params.user.userId, "voice");
+      if (!quota.allowed) {
+        const reply = `আজকের প্রশ্নের দৈনিক সীমা (${quota.limit}টি) পূর্ণ হয়েছে।`;
+        const latencyMs = Date.now() - startedAt;
+        const logId = await writeVoiceLog({
+          user: params.user,
+          transcript,
+          intent,
+          entities: { cleanQuestion },
+          confidence,
+          status: "refused",
+          latencyMs,
+        });
+        return {
+          logId,
+          transcript,
+          intent,
+          entities: { cleanQuestion },
+          confidence,
+          status: "refused",
+          needsConfirmation: false,
+          spokenReply: reply,
+          latencyMs,
+        };
+      }
+
+      const qaResult = await askIslamicQuestion({
+        accountId: params.user.userId,
+        question: cleanQuestion,
+        madhhab,
+        mode: "quick",
+        sourceChannel: "voice",
+      });
+
+      // Speak concise short summary only (avoid dumping verbose bibliography to TTS)
+      const shortSummary = qaResult.payload.shortAnswer;
+      const conciseTts =
+        shortSummary.length > 260 ? shortSummary.slice(0, 260).trim() + "…" : shortSummary;
+      const spokenReply = `${conciseTts} বিস্তারিত দলিল ও সূত্র স্ক্রিনে দেখুন।`;
+
+      const latencyMs = Date.now() - startedAt;
+      const logId = await writeVoiceLog({
+        user: params.user,
+        transcript,
+        intent,
+        entities: {
+          question: cleanQuestion,
+          madhhab,
+          verificationStatus: qaResult.payload.verificationStatus,
+        },
+        confidence,
+        status: "executed",
+        latencyMs,
+      });
+
+      return {
+        logId,
+        transcript,
+        intent,
+        entities: { question: cleanQuestion, madhhab },
+        confidence,
+        status: "executed",
+        needsConfirmation: false,
+        spokenReply,
+        data: {
+          qaAnswer: qaResult.payload,
+          threadId: qaResult.threadId,
+          messageId: qaResult.messageId,
+          route: qaResult.threadId ? `/islamic-qa?thread=${qaResult.threadId}` : "/islamic-qa",
+        },
         latencyMs,
       };
     }

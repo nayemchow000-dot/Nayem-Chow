@@ -6,7 +6,7 @@ import {
   type MenuAuthContext,
 } from './menuConfig';
 
-export const TOUR_VERSION = 3;
+export const TOUR_VERSION = 4;
 
 export const MEMBER_TOUR_STEPS: TourStep[] = [
   {
@@ -154,6 +154,18 @@ export const MEMBER_TOUR_STEPS: TourStep[] = [
     route: '/my-circle',
     targetSelector: '[data-tour="my-circle-add-btn"]',
     versionAdded: 3,
+  },
+  {
+    id: 'member-islamic-qa',
+    menuConfigId: 'islamic_qa',
+    title: 'নতুন: মাসআলা ও প্রশ্নোত্তর (দলিলসহ)',
+    description:
+      'কুরআন, সহিহ হাদিস ও প্রামাণ্য ফিকহ থেকে সরাসরি আরবি, বাংলা অনুবাদ ও পূর্ণ রেফারেন্সসহ উত্তর জানুন। প্রয়োজন হলে আলেমকেও প্রশ্ন পাঠাতে পারবেন।',
+    actionHint: 'ডান পাশের প্রশ্নোত্তর ঘর ও মাযহাব নির্বাচন দেখে পরের ধাপে যান।',
+    route: '/islamic-qa',
+    targetSelector: '[data-tour="islamic-qa-hero"]',
+    requiresFeature: 'featureIslamicQa',
+    versionAdded: 4,
   },
   {
     id: 'member-help-voice',
@@ -312,6 +324,18 @@ export const COORDINATOR_TOUR_STEPS: TourStep[] = [
     versionAdded: 1,
   },
   {
+    id: 'coord-islamic-qa',
+    menuConfigId: 'islamic_qa',
+    title: 'নতুন: মাসআলা ও প্রশ্নোত্তর (দলিলসহ)',
+    description:
+      'দাওয়াতি কাজে আসা ফিকহ ও আমল সংক্রান্ত প্রশ্নের দলিলভিত্তিক উত্তর কুরআন, সহিহ হাদিস ও বিশ্বস্ত উৎস থেকে দেখুন এবং আলেম-উত্তর যাচাই করুন।',
+    actionHint: 'উপরের শিরোনাম ও মাযহাব নির্বাচন অংশ দেখে পরের ধাপে যান।',
+    route: '/islamic-qa',
+    targetSelector: '[data-tour="islamic-qa-hero"]',
+    requiresFeature: 'featureIslamicQa',
+    versionAdded: 4,
+  },
+  {
     id: 'coord-monitoring',
     menuConfigId: 'monitoring',
     title: 'মনিটরিং ও সম্মতিপ্রাপ্ত রিপোর্ট',
@@ -426,6 +450,18 @@ export const WHATS_NEW_STEPS: TourStep[] = [
     versionAdded: 3,
   },
   {
+    id: 'wn-islamic-qa',
+    menuConfigId: 'islamic_qa',
+    title: 'নতুন: দলিলভিত্তিক মাসআলা ও প্রশ্নোত্তর',
+    description:
+      'কুরআন ও সহিহ হাদিসের যাচাইকৃত সূত্র, ইনকগনিটো প্রাইভেসি মোড, ভয়েস প্রশ্ন এবং আলেম-উত্তর ডেস্কসহ নতুন ইসলামি প্রশ্নোত্তর বিভাগ যুক্ত হয়েছে।',
+    actionHint: 'হোম লঞ্চার, সাইডবার বা ভয়েসে “মাসআলা: ...” বলে ব্যবহার শুরু করুন।',
+    route: '/islamic-qa',
+    targetSelector: '[data-tour="islamic-qa-hero"]',
+    requiresFeature: 'featureIslamicQa',
+    versionAdded: 4,
+  },
+  {
     id: 'wn-help-page',
     menuConfigId: 'help',
     title: 'নতুন “সাহায্য ও ট্যুর” পেজ',
@@ -470,6 +506,9 @@ export function getTourStepsForAuth(
       return false;
     }
     if (step.requiresFeature === 'featureCareRadar' && !ctx.featureFlags.featureCareRadar) {
+      return false;
+    }
+    if (step.requiresFeature === 'featureIslamicQa' && !ctx.featureFlags.featureIslamicQa) {
       return false;
     }
     if (step.menuConfigId) {

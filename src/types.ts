@@ -170,6 +170,7 @@ export interface MemberPermissions {
   useVoiceUpdate?: boolean;
   addPeople?: boolean;
   maxPeopleLimit?: number | null;
+  answerQuestions?: boolean;
 }
 
 export interface PrivacySettings {
@@ -403,6 +404,11 @@ export interface PortalSettings {
   maxPeoplePerMember: number;
   requireApprovalForMemberAdded: boolean;
   requireMonitoringForSupervisor: boolean;
+  featureIslamicQa: boolean;
+  islamicQaQuickDailyLimit: number;
+  islamicQaDeepDailyLimit: number;
+  islamicQaRetentionDays: number;
+  islamicQaSearchMonthlyLimit: number;
 }
 
 export type TourStatus = 'completed' | 'skipped' | 'in_progress';
@@ -517,6 +523,235 @@ export interface AdminCircleSupervisorRow {
   canAddPeople: boolean;
   maxPeopleLimit?: number | null;
 }
+
+// ==========================================
+// PHASE H: ISLAMIC QA & KNOWLEDGE BASE TYPES
+// ==========================================
+
+export type IslamicMadhhab = 'hanafi' | 'all' | 'shafii' | 'maliki' | 'hanbali';
+export type IslamicTopicKey =
+  | 'salah'
+  | 'wudu'
+  | 'fasting'
+  | 'zakat'
+  | 'transactions'
+  | 'family'
+  | 'akhlaq'
+  | 'dawah'
+  | 'aqeedah'
+  | 'tafsir'
+  | 'hadith'
+  | 'seerah'
+  | 'general';
+
+export type QaVerificationStatus =
+  | 'verified'
+  | 'scholar_verified'
+  | 'partial'
+  | 'insufficient'
+  | 'crisis'
+  | 'refused';
+
+export interface IslamicSourceRecord {
+  id: string;
+  title: string;
+  titleBn?: string | null;
+  type: 'quran' | 'hadith' | 'fiqh' | 'fatwa' | 'tafsir' | 'seerah' | 'dawah' | 'custom_doc';
+  author?: string | null;
+  madhhab?: string | null;
+  language: string;
+  license: string;
+  url?: string | null;
+  trustTier: number;
+  isActive: boolean;
+  passageCount?: number;
+  createdAt: string;
+}
+
+export interface IslamicPassageRecord {
+  id: string;
+  sourceId: string;
+  sourceTitle?: string;
+  sourceType?: string;
+  ref: string;
+  book?: string | null;
+  chapter?: string | null;
+  number?: string | null;
+  grade?: string | null;
+  narrator?: string | null;
+  arabicText?: string | null;
+  banglaText: string;
+  englishText?: string | null;
+  topicTags: string[];
+  keywords?: string | null;
+  sourceUrl?: string | null;
+  trustTier?: number;
+  createdAt: string;
+}
+
+export interface TrustedDomainRecord {
+  id: string;
+  domain: string;
+  labelBn: string;
+  madhhab?: string | null;
+  trustTier: number;
+  isActive: boolean;
+  notes?: string | null;
+  createdAt: string;
+}
+
+export interface QaEvidenceItem {
+  passageId: string;
+  type: 'quran' | 'hadith' | 'fiqh' | 'fatwa' | 'verified_faq' | 'web';
+  ref: string;
+  book?: string | null;
+  number?: string | null;
+  narrator?: string | null;
+  grade?: string | null;
+  arabicText?: string | null;
+  banglaText: string;
+  sourceUrl?: string | null;
+  sourceLabel?: string | null;
+  note?: string | null;
+  trustTier: number;
+  verifiedFromDb: boolean;
+}
+
+export interface QaScholarViewItem {
+  madhhab: string;
+  summary: string;
+  passageId?: string | null;
+  ref?: string | null;
+}
+
+export interface QaWebSourceItem {
+  title: string;
+  url: string;
+  domain: string;
+  snippet?: string | null;
+}
+
+export interface QaAnswerPayload {
+  question: string;
+  classification: string;
+  madhhab: IslamicMadhhab;
+  mode: 'quick' | 'deep';
+  shortAnswer: string;
+  detailedAnswer?: string | null;
+  evidence: QaEvidenceItem[];
+  scholarsViews: QaScholarViewItem[];
+  webSources?: QaWebSourceItem[];
+  cautions: string[];
+  needsScholar: boolean;
+  verificationStatus: QaVerificationStatus;
+  disclaimer: string;
+  fromCache?: boolean;
+  verifiedAnswerId?: string | null;
+  modelUsed?: string | null;
+  latencyMs?: number;
+}
+
+export interface QaThreadRecord {
+  id: string;
+  accountId: string;
+  title: string;
+  madhhab: IslamicMadhhab;
+  topic?: string | null;
+  lastMessageAt: string;
+  createdAt: string;
+}
+
+export interface QaMessageRecord {
+  id: string;
+  threadId: string;
+  role: 'user' | 'assistant';
+  content: string;
+  payload?: QaAnswerPayload | null;
+  verificationStatus?: QaVerificationStatus | null;
+  userRating?: 'up' | 'down' | null;
+  createdAt: string;
+}
+
+export interface VerifiedAnswerRecord {
+  id: string;
+  questionNorm: string;
+  questionDisplay: string;
+  madhhab: IslamicMadhhab;
+  topic: string;
+  shortAnswer: string;
+  detailedAnswer?: string | null;
+  evidencePassageIds: string[];
+  scholarsViews: QaScholarViewItem[];
+  cautions: string[];
+  verifiedByAccountId?: string | null;
+  verifiedByName?: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ScholarQuestionRecord {
+  id: string;
+  askedByAccountId: string;
+  askedByName?: string | null;
+  threadId?: string | null;
+  question: string;
+  madhhab: IslamicMadhhab;
+  aiDraftPayload?: QaAnswerPayload | null;
+  status: 'open' | 'answered' | 'rejected';
+  answeredByAccountId?: string | null;
+  answeredByName?: string | null;
+  scholarAnswer?: string | null;
+  scholarReferences?: string | null;
+  verifiedAnswerId?: string | null;
+  answeredAt?: string | null;
+  createdAt: string;
+}
+
+export interface ResearchJobRecord {
+  id: string;
+  accountId: string;
+  threadId?: string | null;
+  question: string;
+  madhhab: IslamicMadhhab;
+  status: 'queued' | 'searching' | 'verifying' | 'completed' | 'failed';
+  progressLabelBn?: string | null;
+  resultPayload?: QaAnswerPayload | null;
+  fullReportText?: string | null;
+  error?: string | null;
+  notified: boolean;
+  createdAt: string;
+  completedAt?: string | null;
+}
+
+export interface QaFeedbackQueueItem {
+  id: string;
+  messageId: string;
+  rating: 'up' | 'down';
+  reason?: string | null;
+  reportedWrong: boolean;
+  resolved: boolean;
+  question?: string;
+  shortAnswer?: string;
+  createdAt: string;
+}
+
+export interface QaUsageMetrics {
+  totalQuestions: number;
+  quickCount: number;
+  deepCount: number;
+  cacheHitCount: number;
+  avgLatencyMs: number;
+  monthlySearchCount: number;
+  monthlySearchLimit: number;
+  currentMonth: string;
+  openScholarQuestions: number;
+  unresolvedWrongReports: number;
+  totalSources: number;
+  totalPassages: number;
+  verifiedFaqCount: number;
+}
+
 
 
 

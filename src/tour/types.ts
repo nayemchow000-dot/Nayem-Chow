@@ -36,7 +36,7 @@ export interface TourStep {
   /** True for dangerous buttons (Delete / Wipe Data) — always explain only, block click-through */
   dangerousExplainOnly?: boolean;
   /** Feature/permission/role gates so disabled items skip cleanly */
-  requiresFeature?: 'featureMyDawahTrack' | 'featureCareRadar';
+  requiresFeature?: 'featureMyDawahTrack' | 'featureCareRadar' | 'featureIslamicQa';
   requiresPermission?: keyof MemberPermissions;
   requiresAiCenter?: boolean;
   requiresCoordinator?: boolean;

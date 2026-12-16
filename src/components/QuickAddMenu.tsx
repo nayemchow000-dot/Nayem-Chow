@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import {
   Plus, ChevronDown, Users, UserPlus, CalendarPlus, CalendarHeart, Mic, Tags, ShieldCheck,
-  CheckSquare, Clock, Compass, X, Loader2, Home, HelpCircle, Sparkles, Lock, User, BarChart3, Eye, Activity, Settings, LayoutDashboard
+  CheckSquare, Clock, Compass, X, Loader2, Home, HelpCircle, Sparkles, Lock, User, BarChart3, Eye, Activity, Settings, LayoutDashboard, BookOpen, Database
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTour } from '../tour/TourProvider';
@@ -43,6 +43,8 @@ export function renderMenuIcon(name: MenuIconName, className = 'w-4 h-4') {
     case 'voice': return <Mic className={className} />;
     case 'followup': return <CalendarPlus className={className} />;
     case 'plus': return <Plus className={className} />;
+    case 'islamic_qa': return <BookOpen className={className} />;
+    case 'knowledge_base': return <Database className={className} />;
     default: return <Compass className={className} />;
   }
 }
@@ -352,21 +354,25 @@ export function MobileQuickAddSheet({
   return (
     <div className="lg:hidden fixed inset-0 z-[80] flex items-end justify-center bg-scrim backdrop-blur-sm no-print" onClick={onClose}>
       <div
-        className="w-full max-w-lg glass-modal rounded-t-3xl p-5 pb-7 border-t border-line-2 space-y-3"
+        className="w-full max-w-lg bg-surface-solid rounded-t-3xl px-5 pt-3 pb-[max(1.75rem,env(safe-area-inset-bottom))] border-t border-line-2 shadow-[0_-14px_40px_rgba(0,0,0,0.45)] space-y-3"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="w-10 h-1 rounded-full bg-line-2 mx-auto" aria-hidden="true" />
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-text">দ্রুত নতুন যোগ করুন</h3>
+          <div>
+            <h3 className="text-base font-bold text-text">দ্রুত নতুন যোগ করুন</h3>
+            <p className="text-[11px] text-text/70 mt-0.5">এক ট্যাপেই নতুন কাজ শুরু করুন</p>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-muted hover:text-text hover:bg-surface-2"
+            className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-text/75 hover:text-text hover:bg-surface-2"
             aria-label="বন্ধ করুন"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="grid grid-cols-1 gap-2 max-h-[60vh] overflow-y-auto">
+        <div className="grid grid-cols-1 gap-2 max-h-[60vh] overflow-y-auto pr-0.5">
           {items.map((item) => (
             <button
               key={item.id}
@@ -381,14 +387,14 @@ export function MobileQuickAddSheet({
                   navigate(item.route);
                 }
               }}
-              className="min-h-[48px] w-full text-left px-3.5 py-2.5 rounded-2xl bg-surface-2/80 hover:bg-surface-3 border border-line-1 flex items-center gap-3"
+              className="min-h-[54px] w-full text-left px-3.5 py-2.5 rounded-2xl bg-surface-2 hover:bg-surface-3 border border-line-2 hover:border-accent/35 active:scale-[0.99] transition-all flex items-center gap-3 cursor-pointer"
             >
-              <span className="w-9 h-9 rounded-xl bg-accent/15 text-accent flex items-center justify-center shrink-0">
+              <span className="w-9 h-9 rounded-xl bg-accent/16 border border-accent/25 text-accent flex items-center justify-center shrink-0">
                 {renderMenuIcon(item.iconName, 'w-4 h-4')}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-xs font-semibold text-text">{item.labelBn}</span>
-                <span className="block text-[11px] text-muted">{item.subtitleBn}</span>
+                <span className="block text-[13px] font-semibold text-text leading-snug">{item.labelBn}</span>
+                <span className="block text-[11px] text-text/75 leading-snug mt-0.5">{item.subtitleBn}</span>
               </span>
             </button>
           ))}
@@ -423,25 +429,26 @@ export function MobileLauncherSheet({
   return (
     <div className="lg:hidden fixed inset-0 z-[80] flex items-end justify-center bg-scrim backdrop-blur-sm no-print" onClick={onClose}>
       <div
-        className="w-full max-w-lg glass-modal rounded-t-3xl p-5 pb-7 border-t border-line-2 space-y-3"
+        className="w-full max-w-lg bg-surface-solid rounded-t-3xl px-5 pt-3 pb-[max(1.75rem,env(safe-area-inset-bottom))] border-t border-line-2 shadow-[0_-14px_40px_rgba(0,0,0,0.45)] space-y-3"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="w-10 h-1 rounded-full bg-line-2 mx-auto" aria-hidden="true" />
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-sm font-bold text-text">সব ঘর ও কাজ (লঞ্চার)</h3>
-            <p className="text-[11px] text-muted">যেকোনো কাজের ঘরে সরাসরি চলে যান</p>
+            <h3 className="text-base font-bold text-text">সব ঘর ও কাজ (লঞ্চার)</h3>
+            <p className="text-[11px] text-text/70 mt-0.5">যেকোনো কাজের ঘরে সরাসরি চলে যান</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-muted hover:text-text hover:bg-surface-2"
+            className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-text/75 hover:text-text hover:bg-surface-2"
             aria-label="বন্ধ করুন"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 max-h-[62vh] overflow-y-auto pr-0.5">
+        <div className="grid grid-cols-2 gap-2.5 max-h-[60vh] overflow-y-auto pr-0.5">
           {rooms.map((room) => (
             <button
               key={room.id}
@@ -450,15 +457,17 @@ export function MobileLauncherSheet({
                 onClose();
                 navigate(room.route);
               }}
-              className="min-h-[64px] text-left p-3 rounded-2xl bg-surface-2/85 hover:bg-surface-3 border border-line-1 flex flex-col justify-between gap-1.5"
+              className="min-h-[76px] text-left p-3 rounded-2xl bg-surface-2 hover:bg-surface-3 border border-line-2 hover:border-accent/35 active:scale-[0.99] transition-all flex flex-col justify-between gap-1.5 cursor-pointer"
             >
-              <div className="flex items-center gap-2 text-accent">
-                {renderMenuIcon(room.iconName, 'w-4 h-4 shrink-0')}
-                <span className="text-xs font-semibold text-text leading-tight line-clamp-1">
+              <div className="flex items-center gap-2">
+                <span className="w-7 h-7 rounded-lg bg-accent/15 border border-accent/25 text-accent flex items-center justify-center shrink-0">
+                  {renderMenuIcon(room.iconName, 'w-3.5 h-3.5')}
+                </span>
+                <span className="text-[12.5px] font-bold text-text leading-tight line-clamp-2">
                   {room.titleBn}
                 </span>
               </div>
-              <p className="text-[10px] text-muted leading-snug line-clamp-2">{room.descriptionBn}</p>
+              <p className="text-[11px] text-text/70 leading-snug line-clamp-2">{room.descriptionBn}</p>
             </button>
           ))}
         </div>
@@ -470,7 +479,7 @@ export function MobileLauncherSheet({
               onClose();
               startTour();
             }}
-            className="flex-1 min-h-[44px] rounded-2xl bg-accent/15 border border-accent/30 text-accent-strong text-xs font-semibold flex items-center justify-center gap-1.5"
+            className="flex-1 min-h-[44px] rounded-2xl bg-accent/18 border border-accent/35 text-accent-strong text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <HelpCircle className="w-4 h-4" />
             <span>অ্যাপ গাইডেড ট্যুর</span>
@@ -481,7 +490,7 @@ export function MobileLauncherSheet({
               onClose();
               navigate('/help');
             }}
-            className="min-h-[44px] px-4 rounded-2xl bg-surface-2 border border-line-2 text-text text-xs font-medium"
+            className="min-h-[44px] px-4 rounded-2xl bg-surface-2 border border-line-2 text-text text-xs font-semibold cursor-pointer"
           >
             সাহায্য
           </button>

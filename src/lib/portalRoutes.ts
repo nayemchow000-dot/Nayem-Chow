@@ -135,6 +135,11 @@ portalRouter.put('/portal/settings', async (req, res) => {
       maxPeoplePerMember,
       requireApprovalForMemberAdded,
       requireMonitoringForSupervisor,
+      featureIslamicQa,
+      islamicQaQuickDailyLimit,
+      islamicQaDeepDailyLimit,
+      islamicQaRetentionDays,
+      islamicQaSearchMonthlyLimit,
     } = parsed.data;
 
     const existing = await db.select().from(brandingSettings).where(eq(brandingSettings.id, 1));
@@ -155,6 +160,11 @@ portalRouter.put('/portal/settings', async (req, res) => {
     if (requireMonitoringForSupervisor !== undefined) {
       updatePayload.requireMonitoringForSupervisor = requireMonitoringForSupervisor;
     }
+    if (featureIslamicQa !== undefined) updatePayload.featureIslamicQa = featureIslamicQa;
+    if (islamicQaQuickDailyLimit !== undefined) updatePayload.islamicQaQuickDailyLimit = islamicQaQuickDailyLimit;
+    if (islamicQaDeepDailyLimit !== undefined) updatePayload.islamicQaDeepDailyLimit = islamicQaDeepDailyLimit;
+    if (islamicQaRetentionDays !== undefined) updatePayload.islamicQaRetentionDays = islamicQaRetentionDays;
+    if (islamicQaSearchMonthlyLimit !== undefined) updatePayload.islamicQaSearchMonthlyLimit = islamicQaSearchMonthlyLimit;
 
     if (existing.length > 0) {
       await db.update(brandingSettings).set(updatePayload).where(eq(brandingSettings.id, 1));

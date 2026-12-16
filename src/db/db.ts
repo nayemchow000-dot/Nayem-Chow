@@ -1,6 +1,11 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import * as schema from './schema';
+import {
+  SEED_ISLAMIC_SOURCES,
+  SEED_ISLAMIC_PASSAGES,
+  SEED_TRUSTED_DOMAINS,
+} from './islamicSeedData';
 
 declare global {
   var _postgresPool: Pool | undefined;
@@ -72,7 +77,7 @@ export const createPool = () => {
   return global._postgresPool;
 };
 
-const pool = createPool();
+export const pool = createPool();
 export const db = drizzle(pool, { schema });
 
 export const DEFAULT_BRAND_LOGO_URL = '/brand-logo.jpg';
@@ -387,6 +392,161 @@ export const ensureAiTables = async () => {
        ELSE NULLIF(regexp_replace(phone, '[^0-9]', '', 'g'), '')
      END
      WHERE phone IS NOT NULL AND phone_normalized IS NULL`,
+    // Phase H: Islamic QA & Knowledge Base branding_settings columns
+    `ALTER TABLE branding_settings ADD COLUMN IF NOT EXISTS feature_islamic_qa boolean DEFAULT true`,
+    `ALTER TABLE branding_settings ADD COLUMN IF NOT EXISTS islamic_qa_quick_daily_limit integer DEFAULT 30`,
+    `ALTER TABLE branding_settings ADD COLUMN IF NOT EXISTS islamic_qa_deep_daily_limit integer DEFAULT 3`,
+    `ALTER TABLE branding_settings ADD COLUMN IF NOT EXISTS islamic_qa_retention_days integer DEFAULT 90`,
+    `ALTER TABLE branding_settings ADD COLUMN IF NOT EXISTS islamic_qa_search_monthly_limit integer DEFAULT 4000`,
+    `ALTER TABLE branding_settings ADD COLUMN IF NOT EXISTS islamic_qa_search_month text`,
+    `ALTER TABLE branding_settings ADD COLUMN IF NOT EXISTS islamic_qa_search_monthly_count integer DEFAULT 0`,
+    // Phase H tables
+    `CREATE TABLE IF NOT EXISTS islamic_sources (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      title text NOT NULL,
+      title_bn text,
+      type text NOT NULL,
+      author text,
+      madhhab text,
+      language text NOT NULL DEFAULT 'bn',
+      license text NOT NULL,
+      url text,
+      trust_tier integer NOT NULL DEFAULT 2,
+      is_active boolean NOT NULL DEFAULT true,
+      created_at timestamp NOT NULL DEFAULT now()
+    )`,
+    `CREATE TABLE IF NOT EXISTS islamic_passages (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      source_id uuid NOT NULL REFERENCES islamic_sources(id) ON DELETE CASCADE,
+      ref text NOT NULL,
+      book text,
+      chapter text,
+      number text,
+      grade text,
+      narrator text,
+      arabic_text text,
+      bangla_text text NOT NULL,
+      english_text text,
+      topic_tags jsonb NOT NULL DEFAULT '[]'::jsonb,
+      keywords text,
+      source_url text,
+      embedding_json jsonb,
+      created_at timestamp NOT NULL DEFAULT now()
+    )`,
+    `CREATE INDEX IF NOT EXISTS islamic_passages_source_idx ON islamic_passages(source_id)`,
+    `CREATE INDEX IF NOT EXISTS islamic_passages_ref_idx ON islamic_passages(ref)`,
+    `CREATE TABLE IF NOT EXISTS trusted_domains (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      domain text NOT NULL UNIQUE,
+      label_bn text NOT NULL,
+      madhhab text,
+      trust_tier integer NOT NULL DEFAULT 2,
+      is_active boolean NOT NULL DEFAULT true,
+      notes text,
+      created_at timestamp NOT NULL DEFAULT now()
+    )`,
+    `CREATE TABLE IF NOT EXISTS qa_threads (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      account_id uuid NOT NULL REFERENCES member_accounts(id) ON DELETE CASCADE,
+      title text NOT NULL,
+      madhhab text NOT NULL DEFAULT 'hanafi',
+      topic text,
+      last_message_at timestamp NOT NULL DEFAULT now(),
+      created_at timestamp NOT NULL DEFAULT now()
+    )`,
+    `CREATE INDEX IF NOT EXISTS qa_threads_account_idx ON qa_threads(account_id, last_message_at)`,
+    `CREATE TABLE IF NOT EXISTS qa_messages (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      thread_id uuid NOT NULL REFERENCES qa_threads(id) ON DELETE CASCADE,
+      role text NOT NULL,
+      content text NOT NULL,
+      payload jsonb,
+      verification_status text,
+      created_at timestamp NOT NULL DEFAULT now()
+    )`,
+    `CREATE INDEX IF NOT EXISTS qa_messages_thread_idx ON qa_messages(thread_id, created_at)`,
+    `CREATE TABLE IF NOT EXISTS qa_feedback (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      message_id uuid NOT NULL REFERENCES qa_messages(id) ON DELETE CASCADE,
+      account_id uuid NOT NULL REFERENCES member_accounts(id) ON DELETE CASCADE,
+      rating text NOT NULL,
+      reason text,
+      reported_wrong boolean NOT NULL DEFAULT false,
+      resolved boolean NOT NULL DEFAULT false,
+      resolved_by uuid REFERENCES member_accounts(id) ON DELETE SET NULL,
+      created_at timestamp NOT NULL DEFAULT now()
+    )`,
+    `CREATE INDEX IF NOT EXISTS qa_feedback_resolved_idx ON qa_feedback(reported_wrong, resolved)`,
+    `CREATE TABLE IF NOT EXISTS verified_answers (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      question_norm text NOT NULL,
+      question_display text NOT NULL,
+      madhhab text NOT NULL DEFAULT 'hanafi',
+      topic text NOT NULL DEFAULT 'general',
+      short_answer text NOT NULL,
+      detailed_answer text,
+      evidence_passage_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+      scholars_views jsonb NOT NULL DEFAULT '[]'::jsonb,
+      cautions jsonb NOT NULL DEFAULT '[]'::jsonb,
+      verified_by_account_id uuid REFERENCES member_accounts(id) ON DELETE SET NULL,
+      is_active boolean NOT NULL DEFAULT true,
+      created_at timestamp NOT NULL DEFAULT now(),
+      updated_at timestamp NOT NULL DEFAULT now()
+    )`,
+    `CREATE INDEX IF NOT EXISTS verified_answers_norm_idx ON verified_answers(question_norm)`,
+    `CREATE TABLE IF NOT EXISTS qa_cache (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      cache_key text NOT NULL UNIQUE,
+      question_norm text NOT NULL,
+      madhhab text NOT NULL DEFAULT 'hanafi',
+      payload jsonb NOT NULL,
+      expires_at timestamp NOT NULL,
+      created_at timestamp NOT NULL DEFAULT now()
+    )`,
+    `CREATE TABLE IF NOT EXISTS research_jobs (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      account_id uuid NOT NULL REFERENCES member_accounts(id) ON DELETE CASCADE,
+      thread_id uuid REFERENCES qa_threads(id) ON DELETE SET NULL,
+      question text NOT NULL,
+      madhhab text NOT NULL DEFAULT 'hanafi',
+      status text NOT NULL DEFAULT 'queued',
+      progress_label_bn text,
+      interaction_id text,
+      result_payload jsonb,
+      full_report_text text,
+      error text,
+      notified boolean NOT NULL DEFAULT false,
+      created_at timestamp NOT NULL DEFAULT now(),
+      completed_at timestamp
+    )`,
+    `CREATE INDEX IF NOT EXISTS research_jobs_account_idx ON research_jobs(account_id, created_at)`,
+    `CREATE TABLE IF NOT EXISTS scholar_questions (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      asked_by_account_id uuid NOT NULL REFERENCES member_accounts(id) ON DELETE CASCADE,
+      thread_id uuid REFERENCES qa_threads(id) ON DELETE SET NULL,
+      question text NOT NULL,
+      madhhab text NOT NULL DEFAULT 'hanafi',
+      ai_draft_payload jsonb,
+      status text NOT NULL DEFAULT 'open',
+      answered_by_account_id uuid REFERENCES member_accounts(id) ON DELETE SET NULL,
+      scholar_answer text,
+      scholar_references text,
+      verified_answer_id uuid REFERENCES verified_answers(id) ON DELETE SET NULL,
+      answered_at timestamp,
+      created_at timestamp NOT NULL DEFAULT now()
+    )`,
+    `CREATE INDEX IF NOT EXISTS scholar_questions_status_idx ON scholar_questions(status, created_at)`,
+    `CREATE TABLE IF NOT EXISTS qa_usage_logs (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      account_id uuid NOT NULL REFERENCES member_accounts(id) ON DELETE CASCADE,
+      mode text NOT NULL,
+      from_cache boolean NOT NULL DEFAULT false,
+      used_web_search boolean NOT NULL DEFAULT false,
+      verification_status text,
+      latency_ms integer NOT NULL DEFAULT 0,
+      created_at timestamp NOT NULL DEFAULT now()
+    )`,
+    `CREATE INDEX IF NOT EXISTS qa_usage_logs_account_idx ON qa_usage_logs(account_id, created_at)`,
   ];
 
   for (const sql of statements) {
@@ -449,6 +609,60 @@ export const ensureAiTables = async () => {
     }
   } catch (err) {
     console.error('[DB Sync Logo Warning]', (err as any)?.message || err);
+  }
+
+  // Idempotent seed for Islamic Knowledge Base & Trusted Domains if empty
+  try {
+    const domainCntRes = await pool.query(`SELECT COUNT(*)::int AS cnt FROM trusted_domains`);
+    if ((domainCntRes.rows[0]?.cnt ?? 0) === 0) {
+      for (const d of SEED_TRUSTED_DOMAINS) {
+        await pool.query(
+          `INSERT INTO trusted_domains (domain, label_bn, madhhab, trust_tier, notes, is_active)
+           VALUES ($1, $2, $3, $4, $5, true)
+           ON CONFLICT (domain) DO NOTHING`,
+          [d.domain, d.labelBn, d.madhhab, d.trustTier, d.notes]
+        );
+      }
+    }
+
+    const srcCntRes = await pool.query(`SELECT COUNT(*)::int AS cnt FROM islamic_sources`);
+    if ((srcCntRes.rows[0]?.cnt ?? 0) === 0) {
+      const slugToId = new Map<string, string>();
+      for (const s of SEED_ISLAMIC_SOURCES) {
+        const res = await pool.query(
+          `INSERT INTO islamic_sources (title, title_bn, type, author, madhhab, language, license, url, trust_tier, is_active)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true)
+           RETURNING id`,
+          [s.title, s.titleBn, s.type, s.author, s.madhhab, s.language, s.license, s.url, s.trustTier]
+        );
+        if (res.rows[0]?.id) {
+          slugToId.set(s.slug, res.rows[0].id);
+        }
+      }
+      for (const p of SEED_ISLAMIC_PASSAGES) {
+        const sourceId = slugToId.get(p.sourceSlug);
+        if (!sourceId) continue;
+        await pool.query(
+          `INSERT INTO islamic_passages (source_id, ref, book, number, grade, narrator, arabic_text, bangla_text, topic_tags, keywords, source_url)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)`,
+          [
+            sourceId,
+            p.ref,
+            p.book || null,
+            p.number || null,
+            p.grade || null,
+            p.narrator || null,
+            p.arabicText || null,
+            p.banglaText,
+            JSON.stringify(p.topicTags || []),
+            p.keywords || null,
+            p.sourceUrl || null,
+          ]
+        );
+      }
+    }
+  } catch (err) {
+    console.error('[DB Seed Islamic KB Warning]', (err as any)?.message || err);
   }
 
   _aiTablesEnsured = true;

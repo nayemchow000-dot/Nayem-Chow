@@ -363,6 +363,68 @@ export async function interceptTourDemoMutation(
     return jsonResponse({ demo: true, id: path.split('/').pop(), ...body });
   }
 
+  // 12. Phase H Islamic QA mutations (ask / deep-research / scholar / feedback / thread delete)
+  if (path === '/api/qa/ask' && upper === 'POST') {
+    recordIntercept(upper, path, 'প্র্যাকটিস মোডে ডেমো দলিলভিত্তিক উত্তর দেখানো হয়েছে');
+    return jsonResponse({
+      demo: true,
+      threadId: 'demo-qa-thread',
+      messageId: `demo-qa-msg-${Date.now()}`,
+      latencyMs: 120,
+      answer: {
+        shortAnswer: 'ডেমো মোড: সফরে ৪ রাকাত ফরজ নামাজ ২ রাকাত কসর পড়া সুন্নত/ওয়াজিব। বিস্তারিত দলিলের জন্য আসল মোডে প্রশ্ন করুন।',
+        verificationStatus: 'verified',
+        classification: 'fiqh_question',
+        madhhab: body.madhhab || 'hanafi',
+        evidence: [
+          {
+            passageId: 'demo-quran-4-101',
+            type: 'quran',
+            arabicText: 'وَإِذَا ضَرَبْتُمْ فِي الْأَرْضِ فَلَيْسَ عَلَيْكُمْ جُنَاحٌ أَن تَقْصُرُوا مِنَ الصَّلَاةِ',
+            translationBn: 'তোমরা যখন পৃথিবীতে সফর করবে, তখন নামাজ সংক্ষিপ্ত (কসর) করলে তোমাদের কোনো গুনাহ নেই।',
+            ref: 'সূরা আন-নিসা ৪:১০১',
+            grade: 'কুরআন (মুত্বাওয়াতির)',
+          },
+        ],
+        scholarsView: 'হানাফি মাযহাব অনুযায়ী প্রায় ৪৮ মাইল (প্রায় ৭৭–৭৮ কিমি) দূরত্বে সফর নিয়তে কসর প্রযোজ্য।',
+        cautions: ['প্র্যাকটিস মোড — এটি একটি নমুনা প্রিভিউ।'],
+        webSources: [],
+        verifiedAnswerId: null,
+        requiresScholarEscalation: false,
+        promptTokens: 0,
+        completionTokens: 0,
+      },
+    });
+  }
+
+  if (path === '/api/qa/deep-research' && upper === 'POST') {
+    recordIntercept(upper, path, 'গভীর গবেষণা প্র্যাকটিস মোডে সিমুলেট করা হয়েছে');
+    return jsonResponse({
+      demo: true,
+      job: {
+        id: `demo-research-${Date.now()}`,
+        question: body.question || 'ডেমো প্রশ্ন',
+        status: 'completed',
+        summaryText: 'প্র্যাকটিস মোডে গভীর গবেষণা সিমুলেট করা হয়েছে।',
+      },
+    });
+  }
+
+  if (path === '/api/qa/scholar-questions' && upper === 'POST') {
+    recordIntercept(upper, path, 'আলেমের কাছে প্রশ্ন পাঠানো প্র্যাকটিস মোডে আটকে রাখা হয়েছে');
+    return jsonResponse({ demo: true, question: { id: `demo-sq-${Date.now()}`, status: 'open' } });
+  }
+
+  if (/^\/api\/qa\/messages\/[^/]+\/feedback$/.test(path) && upper === 'POST') {
+    recordIntercept(upper, path, 'উত্তর ফিডব্যাক প্র্যাকটিস মোডে আটকে রাখা হয়েছে');
+    return jsonResponse({ demo: true, ok: true });
+  }
+
+  if (/^\/api\/qa\/threads\/[^/]+$/.test(path) && upper === 'DELETE') {
+    recordIntercept(upper, path, 'আলাপ মুছে ফেলা প্র্যাকটিস মোডে ব্লক করা হয়েছে');
+    return jsonResponse({ demo: true, ok: true });
+  }
+
   // Generic safe simulated success for any other coordinator/admin mutation in demo mode
   emitTourPracticeAction('generic-demo-mutation');
   recordIntercept(upper, path, `নিরাপদ ডেমো মোডে ${upper} অনুরোধ আটকে রাখা হয়েছে`);

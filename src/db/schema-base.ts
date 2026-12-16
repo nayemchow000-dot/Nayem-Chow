@@ -120,6 +120,13 @@ export const brandingSettings = pgTable('branding_settings', {
   maxPeoplePerMember: integer('max_people_per_member').default(50),
   requireApprovalForMemberAdded: boolean('require_approval_for_member_added').default(false),
   requireMonitoringForSupervisor: boolean('require_monitoring_for_supervisor').default(false),
+  featureIslamicQa: boolean('feature_islamic_qa').default(true),
+  islamicQaQuickDailyLimit: integer('islamic_qa_quick_daily_limit').default(30),
+  islamicQaDeepDailyLimit: integer('islamic_qa_deep_daily_limit').default(3),
+  islamicQaRetentionDays: integer('islamic_qa_retention_days').default(90),
+  islamicQaSearchMonthlyLimit: integer('islamic_qa_search_monthly_limit').default(4000),
+  islamicQaSearchMonth: text('islamic_qa_search_month'),
+  islamicQaSearchMonthlyCount: integer('islamic_qa_search_monthly_count').default(0),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 

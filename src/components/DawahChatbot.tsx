@@ -127,12 +127,18 @@ export default function DawahChatbot() {
   };
 
   return (
-    <div className="fixed bottom-5 right-5 z-40">
+    <div
+      className={`fixed right-3 lg:right-5 no-print ${
+        isOpen
+          ? 'bottom-[74px] left-3 sm:left-auto lg:bottom-5 z-[75]'
+          : 'bottom-[74px] lg:bottom-5 z-30'
+      }`}
+    >
       {isOpen ? (
         <div
           role="dialog"
           aria-label="দাওয়াহ AI সহায়ক"
-          className="w-[calc(100vw-2rem)] sm:w-96 h-[520px] max-h-[80vh] glass-modal rounded-[22px] flex flex-col overflow-hidden"
+          className="w-full sm:w-96 h-[480px] sm:h-[520px] max-h-[74vh] sm:max-h-[80vh] glass-modal rounded-[22px] flex flex-col overflow-hidden"
         >
           {/* Header */}
           <div className="px-4 py-3.5 border-b border-line-1 bg-surface-2 flex items-center justify-between gap-2">
@@ -248,10 +254,11 @@ export default function DawahChatbot() {
           type="button"
           data-tour="floating-chatbot-btn"
           onClick={() => setIsOpen(true)}
-          className="h-12 px-5 rounded-full forest-btn-primary flex items-center gap-2 text-xs sm:text-sm font-semibold transition-transform hover:-translate-y-0.5"
+          className="h-11 sm:h-12 px-3.5 sm:px-5 rounded-full forest-btn-primary flex items-center gap-2 text-xs sm:text-sm font-semibold transition-transform hover:-translate-y-0.5 shadow-lg cursor-pointer"
         >
-          <MessageSquare className="w-4 h-4" />
-          <span>দাওয়াহ AI সহায়ক</span>
+          <MessageSquare className="w-4 h-4 shrink-0" />
+          <span className="sm:hidden">AI সহায়ক</span>
+          <span className="hidden sm:inline">দাওয়াহ AI সহায়ক</span>
         </button>
       )}
     </div>

@@ -308,4 +308,157 @@ export const circleAuditLog = pgTable('circle_audit_log', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+// ==========================================
+// PHASE H: ISLAMIC QA & KNOWLEDGE BASE TABLES
+// ==========================================
+
+export const islamicSources = pgTable('islamic_sources', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  title: text('title').notNull(),
+  titleBn: text('title_bn'),
+  type: text('type').notNull(), // 'quran' | 'hadith' | 'fiqh' | 'fatwa' | 'tafsir' | 'seerah' | 'dawah' | 'custom_doc'
+  author: text('author'),
+  madhhab: text('madhhab'), // 'hanafi' | 'shafii' | 'maliki' | 'hanbali' | 'all' | null
+  language: text('language').default('bn').notNull(),
+  license: text('license').notNull(),
+  url: text('url'),
+  trustTier: integer('trust_tier').default(2).notNull(), // 1 = Quran/Sahih, 2 = Major Hadith/Fiqh, 3 = Curated/Web
+  isActive: boolean('is_active').default(true).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const islamicPassages = pgTable('islamic_passages', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  sourceId: uuid('source_id').references(() => islamicSources.id, { onDelete: 'cascade' }).notNull(),
+  ref: text('ref').notNull(),
+  book: text('book'),
+  chapter: text('chapter'),
+  number: text('number'),
+  grade: text('grade'),
+  narrator: text('narrator'),
+  arabicText: text('arabic_text'),
+  banglaText: text('bangla_text').notNull(),
+  englishText: text('english_text'),
+  topicTags: jsonb('topic_tags').$type<string[]>().default([]).notNull(),
+  keywords: text('keywords'),
+  sourceUrl: text('source_url'),
+  embeddingJson: jsonb('embedding_json').$type<number[] | null>(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const trustedDomains = pgTable('trusted_domains', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  domain: text('domain').notNull().unique(),
+  labelBn: text('label_bn').notNull(),
+  madhhab: text('madhhab'),
+  trustTier: integer('trust_tier').default(2).notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  notes: text('notes'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const qaThreads = pgTable('qa_threads', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  accountId: uuid('account_id').references(() => memberAccounts.id, { onDelete: 'cascade' }).notNull(),
+  title: text('title').notNull(),
+  madhhab: text('madhhab').default('hanafi').notNull(),
+  topic: text('topic'),
+  lastMessageAt: timestamp('last_message_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const qaMessages = pgTable('qa_messages', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  threadId: uuid('thread_id').references(() => qaThreads.id, { onDelete: 'cascade' }).notNull(),
+  role: text('role').notNull(), // 'user' | 'assistant'
+  content: text('content').notNull(),
+  payload: jsonb('payload').$type<Record<string, any> | null>(),
+  verificationStatus: text('verification_status'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const qaFeedback = pgTable('qa_feedback', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  messageId: uuid('message_id').references(() => qaMessages.id, { onDelete: 'cascade' }).notNull(),
+  accountId: uuid('account_id').references(() => memberAccounts.id, { onDelete: 'cascade' }).notNull(),
+  rating: text('rating').notNull(), // 'up' | 'down'
+  reason: text('reason'),
+  reportedWrong: boolean('reported_wrong').default(false).notNull(),
+  resolved: boolean('resolved').default(false).notNull(),
+  resolvedBy: uuid('resolved_by').references(() => memberAccounts.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const verifiedAnswers = pgTable('verified_answers', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  questionNorm: text('question_norm').notNull(),
+  questionDisplay: text('question_display').notNull(),
+  madhhab: text('madhhab').default('hanafi').notNull(),
+  topic: text('topic').default('general').notNull(),
+  shortAnswer: text('short_answer').notNull(),
+  detailedAnswer: text('detailed_answer'),
+  evidencePassageIds: jsonb('evidence_passage_ids').$type<string[]>().default([]).notNull(),
+  scholarsViews: jsonb('scholars_views').$type<Array<{ madhhab: string; summary: string; passageId?: string | null; ref?: string | null }>>().default([]).notNull(),
+  cautions: jsonb('cautions').$type<string[]>().default([]).notNull(),
+  verifiedByAccountId: uuid('verified_by_account_id').references(() => memberAccounts.id, { onDelete: 'set null' }),
+  isActive: boolean('is_active').default(true).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const qaCache = pgTable('qa_cache', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  cacheKey: text('cache_key').notNull().unique(),
+  questionNorm: text('question_norm').notNull(),
+  madhhab: text('madhhab').default('hanafi').notNull(),
+  payload: jsonb('payload').$type<Record<string, any>>().notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const researchJobs = pgTable('research_jobs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  accountId: uuid('account_id').references(() => memberAccounts.id, { onDelete: 'cascade' }).notNull(),
+  threadId: uuid('thread_id').references(() => qaThreads.id, { onDelete: 'set null' }),
+  question: text('question').notNull(),
+  madhhab: text('madhhab').default('hanafi').notNull(),
+  status: text('status').default('queued').notNull(), // 'queued' | 'searching' | 'verifying' | 'completed' | 'failed'
+  progressLabelBn: text('progress_label_bn'),
+  interactionId: text('interaction_id'),
+  resultPayload: jsonb('result_payload').$type<Record<string, any> | null>(),
+  fullReportText: text('full_report_text'),
+  error: text('error'),
+  notified: boolean('notified').default(false).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  completedAt: timestamp('completed_at'),
+});
+
+export const scholarQuestions = pgTable('scholar_questions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  askedByAccountId: uuid('asked_by_account_id').references(() => memberAccounts.id, { onDelete: 'cascade' }).notNull(),
+  threadId: uuid('thread_id').references(() => qaThreads.id, { onDelete: 'set null' }),
+  question: text('question').notNull(),
+  madhhab: text('madhhab').default('hanafi').notNull(),
+  aiDraftPayload: jsonb('ai_draft_payload').$type<Record<string, any> | null>(),
+  status: text('status').default('open').notNull(), // 'open' | 'answered' | 'rejected'
+  answeredByAccountId: uuid('answered_by_account_id').references(() => memberAccounts.id, { onDelete: 'set null' }),
+  scholarAnswer: text('scholar_answer'),
+  scholarReferences: text('scholar_references'),
+  verifiedAnswerId: uuid('verified_answer_id').references(() => verifiedAnswers.id, { onDelete: 'set null' }),
+  answeredAt: timestamp('answered_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const qaUsageLogs = pgTable('qa_usage_logs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  accountId: uuid('account_id').references(() => memberAccounts.id, { onDelete: 'cascade' }).notNull(),
+  mode: text('mode').notNull(), // 'quick' | 'deep' | 'voice'
+  fromCache: boolean('from_cache').default(false).notNull(),
+  usedWebSearch: boolean('used_web_search').default(false).notNull(),
+  verificationStatus: text('verification_status'),
+  latencyMs: integer('latency_ms').default(0).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+
 

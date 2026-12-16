@@ -90,6 +90,11 @@ export async function getPortalFeatureFlags() {
     maxPeoplePerMember: 50,
     requireApprovalForMemberAdded: false,
     requireMonitoringForSupervisor: false,
+    featureIslamicQa: true,
+    islamicQaQuickDailyLimit: 30,
+    islamicQaDeepDailyLimit: 3,
+    islamicQaRetentionDays: 90,
+    islamicQaSearchMonthlyLimit: 4000,
   };
   try {
     const rows = await db.select().from(brandingSettings).where(eq(brandingSettings.id, 1));
@@ -105,6 +110,11 @@ export async function getPortalFeatureFlags() {
         maxPeoplePerMember: rows[0].maxPeoplePerMember ?? 50,
         requireApprovalForMemberAdded: rows[0].requireApprovalForMemberAdded ?? false,
         requireMonitoringForSupervisor: rows[0].requireMonitoringForSupervisor ?? false,
+        featureIslamicQa: rows[0].featureIslamicQa ?? true,
+        islamicQaQuickDailyLimit: rows[0].islamicQaQuickDailyLimit ?? 30,
+        islamicQaDeepDailyLimit: rows[0].islamicQaDeepDailyLimit ?? 3,
+        islamicQaRetentionDays: rows[0].islamicQaRetentionDays ?? 90,
+        islamicQaSearchMonthlyLimit: rows[0].islamicQaSearchMonthlyLimit ?? 4000,
       };
     }
   } catch {
@@ -120,6 +130,8 @@ export async function getPortalFeatureFlags() {
       process.env.FEATURE_CARE_SCREEN_TIME_SIGNAL === 'true'
         ? true
         : dbFlags.featureCareScreenTimeSignal,
+    featureIslamicQa:
+      process.env.FEATURE_ISLAMIC_QA === 'false' ? false : dbFlags.featureIslamicQa,
   };
 }
 
