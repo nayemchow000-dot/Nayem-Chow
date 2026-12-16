@@ -80,32 +80,27 @@ function getEnvOverride(role: ModelRole): string | null {
 const DEFAULT_CANDIDATES: Record<ModelRole, string[]> = {
   transcribe: [
     "gemini-3.5-transcribe",
-    "gemini-transcribe-1",
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
-    "gemini-4-carbon",
     "gemini-4-hydrogen",
   ],
   transcribe_live: [
     "gemini-3.5-transcribe-live",
-    "gemini-transcribe-live-1",
     "gemini-3.5-transcribe",
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
   ],
   smart: [
     "gemini-3.1-flash-lite",
-    "gemini-3.6-flash",
     "gemini-3.5-flash-lite",
-    "gemini-4-carbon",
-    "gemini-2.5-pro",
     "gemini-4-hydrogen",
     "gemini-3.8-flash",
+    "gemini-3.6-flash",
   ],
   fast: [
     "gemini-3.1-flash-lite",
     "gemini-3.5-flash-lite",
-    "gemini-4-carbon",
+    "gemini-4-hydrogen",
   ],
 };
 
@@ -123,7 +118,7 @@ function dedupe(arr: Array<string | null | undefined>): string[] {
 }
 
 const DISCOVERY_TTL_MS = 15 * 60 * 1000;
-const COOLDOWN_TTL_MS = 5 * 60 * 1000;
+const COOLDOWN_TTL_MS = 10 * 1000; // Short 10s transient deprioritization
 let _discoveredIds: Set<string> | null = null;
 let _discoveredModels: DiscoveredModelInfo[] = [];
 let _discoveredAt = 0;
@@ -145,7 +140,7 @@ export function markModelCooldown(modelId: string, reason?: string): void {
   const clean = modelId.replace(/^models\//, "").trim();
   if (!clean) return;
   _runtimeCooldownUntil.set(clean, Date.now() + COOLDOWN_TTL_MS);
-  console.warn(`[Models] Cooldown 5m for slow/failing model "${clean}"${reason ? ` (${reason})` : ""}`);
+  console.warn(`[Models] Cooldown 10s for busy/slow model "${clean}"${reason ? ` (${reason})` : ""}`);
 }
 
 export function isModelNotFoundError(err: any): boolean {
@@ -218,34 +213,37 @@ export async function discoverModels(forceRefresh = false): Promise<void> {
 export function getModelChain(role: ModelRole): string[] {
   const override = getEnvOverride(role);
   const now = Date.now();
-  const candidates = dedupe([override, ...DEFAULT_CANDIDATES[role]]);
-  const active = candidates.filter((id) => {
+  const candidates = dedupe([override, ...DEFAULT_CANDIDATES[role]]).filter((id) => {
     if (_runtimeUnavailable.has(id)) return false;
-    const cooldownUntil = _runtimeCooldownUntil.get(id) || 0;
-    if (cooldownUntil > now) return false;
     if (_discoveredIds && _discoveredIds.size > 0) {
       return _discoveredIds.has(id);
     }
     return true;
   });
 
-  // Safety net: if discovery returned models but none matched candidate list,
-  // pick discovered flash/pro/hydrogen/transcribe models so requests never stall with an empty chain
-  if (active.length === 0 && _discoveredIds && _discoveredIds.size > 0) {
+  const fresh = candidates.filter((id) => (_runtimeCooldownUntil.get(id) || 0) <= now);
+  const cooled = candidates.filter((id) => (_runtimeCooldownUntil.get(id) || 0) > now);
+  const ordered = [...fresh, ...cooled];
+
+  if (ordered.length > 0) {
+    return ordered;
+  }
+
+  if (_discoveredIds && _discoveredIds.size > 0) {
     const discoveredArr = Array.from(_discoveredIds).filter(
-      (id) => !_runtimeUnavailable.has(id) && !/image|tts|gemma|embedding/i.test(id)
+      (id) => !_runtimeUnavailable.has(id) && !/image|tts|gemma|embedding|carbon|neon|argon|2\.5/i.test(id)
     );
     if (role === "transcribe" || role === "transcribe_live") {
-      const preferred = discoveredArr.filter((id) => /transcribe|flash-lite|flash|carbon|gemini-3/i.test(id));
+      const preferred = discoveredArr.filter((id) => /transcribe|flash-lite|hydrogen|flash/i.test(id));
       if (preferred.length > 0) return preferred.slice(0, 4);
     } else {
-      const preferred = discoveredArr.filter((id) => /flash-lite|flash|carbon|pro|gemini-3/i.test(id));
+      const preferred = discoveredArr.filter((id) => /flash-lite|hydrogen|3\.8-flash|3\.6-flash|flash/i.test(id));
       if (preferred.length > 0) return preferred.slice(0, 4);
     }
     return discoveredArr.slice(0, 3);
   }
 
-  return active.length > 0 ? active : DEFAULT_CANDIDATES[role].slice(0, 2);
+  return DEFAULT_CANDIDATES[role].slice(0, 2);
 }
 
 export function getPrimaryModel(role: ModelRole): string {

@@ -436,8 +436,9 @@ function ProtectedShellInner() {
                     <Route path="/activities" element={<Activities />} />
                     <Route path="/analytics" element={<Analytics />} />
                     <Route path="/islamic-qa" element={<IslamicQa />} />
+                    <Route path="/knowledge-base" element={(isAdmin || featureFlags.featureIslamicQa) ? <AdminKnowledgeBase /> : <Navigate to="/my-dashboard" replace />} />
                     <Route path="/admin/accounts" element={isAdmin ? <AdminAccounts /> : <Navigate to="/my-dashboard" replace />} />
-                    <Route path="/admin/knowledge-base" element={isAdmin ? <AdminKnowledgeBase /> : <Navigate to="/my-dashboard" replace />} />
+                    <Route path="/admin/knowledge-base" element={(isAdmin || featureFlags.featureIslamicQa) ? <AdminKnowledgeBase /> : <Navigate to="/my-dashboard" replace />} />
                     <Route path="/settings" element={isAdmin ? <SettingsPage /> : <Navigate to="/my-dashboard" replace />} />
                     <Route path="*" element={<Navigate to="/" replace />} />
                   </Routes>

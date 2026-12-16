@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import {
   BookOpen,
   Search,
@@ -21,13 +21,17 @@ import {
   ChevronUp,
   ExternalLink,
   EyeOff,
-  Clock,
   CheckCircle2,
   Loader2,
   GraduationCap,
   MessageSquare,
   Database,
   History,
+  Upload,
+  Globe,
+  RefreshCw,
+  FileText,
+  Flag,
 } from 'lucide-react';
 import {
   Card,
@@ -50,10 +54,13 @@ import { useVoiceRecorder } from '../hooks/useVoiceRecorder';
 import type {
   IslamicMadhhab,
   QaAnswerPayload,
+  QaFeedbackQueueItem,
   QaMessageRecord,
   QaThreadRecord,
+  QaUsageMetrics,
   ResearchJobRecord,
   ScholarQuestionRecord,
+  TrustedDomainRecord,
   VerifiedAnswerRecord,
 } from '../types';
 
@@ -130,20 +137,85 @@ export default function IslamicQa() {
   // Research jobs
   const [researchJobs, setResearchJobs] = useState<ResearchJobRecord[]>([]);
   const [expandedReportId, setExpandedReportId] = useState<string | null>(null);
+  const prevJobsRef = useRef<Record<string, string>>({});
 
-  // Read-only Knowledge Base browse (for all members)
-  const [kbSources, setKbSources] = useState<Array<{ id: string; title: string; titleBn?: string | null; type: string; madhhab?: string | null; trustTier: number }>>([]);
+  // Overview, Daily Quota, Metrics, Trusted Domains & Feedback status
+  const [overviewQuota, setOverviewQuota] = useState<{
+    quickRemaining: number;
+    quickLimit: number;
+    deepRemaining: number;
+    deepLimit: number;
+  } | null>(null);
+  const [kbMetrics, setKbMetrics] = useState<QaUsageMetrics | null>(null);
+  const [kbDomains, setKbDomains] = useState<TrustedDomainRecord[]>([]);
+  const [myFeedback, setMyFeedback] = useState<QaFeedbackQueueItem[]>([]);
+
+  // Shared Knowledge Base browse & member contribution
+  const [kbSources, setKbSources] = useState<
+    Array<{
+      id: string;
+      title: string;
+      titleBn?: string | null;
+      type: string;
+      madhhab?: string | null;
+      trustTier: number;
+      passageCount?: number;
+      isMine?: boolean;
+    }>
+  >([]);
   const [kbPassages, setKbPassages] = useState<Array<any>>([]);
   const [kbTotalCount, setKbTotalCount] = useState(0);
   const [kbQuery, setKbQuery] = useState('');
   const [kbSourceFilter, setKbSourceFilter] = useState('all');
   const [kbTypeFilter, setKbTypeFilter] = useState('all');
   const [kbLoading, setKbLoading] = useState(false);
+  const [kbSubAction, setKbSubAction] = useState<'none' | 'doc' | 'passage' | 'source' | 'domain'>('none');
+  const [kbActionMsg, setKbActionMsg] = useState<string | null>(null);
+  const [clearingCache, setClearingCache] = useState(false);
+
+  // KB Contribution forms
+  const [docTitle, setDocTitle] = useState('');
+  const [docTopic, setDocTopic] = useState('fiqh');
+  const [docMadhhab, setDocMadhhab] = useState<IslamicMadhhab>('hanafi');
+  const [docText, setDocText] = useState('');
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const [docUploading, setDocUploading] = useState(false);
+
+  const [newPasSourceId, setNewPasSourceId] = useState('');
+  const [newPasRef, setNewPasRef] = useState('');
+  const [newPasGrade, setNewPasGrade] = useState('সহিহ');
+  const [newPasNarrator, setNewPasNarrator] = useState('');
+  const [newPasArabic, setNewPasArabic] = useState('');
+  const [newPasBangla, setNewPasBangla] = useState('');
+  const [newPasKeywords, setNewPasKeywords] = useState('');
+  const [newPasUrl, setNewPasUrl] = useState('');
+  const [savingPassage, setSavingPassage] = useState(false);
+
+  const [newSrcTitle, setNewSrcTitle] = useState('');
+  const [newSrcTitleBn, setNewSrcTitleBn] = useState('');
+  const [newSrcType, setNewSrcType] = useState<'quran' | 'hadith' | 'fiqh' | 'fatwa' | 'custom_doc'>('fiqh');
+  const [newSrcMadhhab, setNewSrcMadhhab] = useState<IslamicMadhhab>('hanafi');
+  const [newSrcLicense, setNewSrcLicense] = useState('Kotbari Member Contribution');
+  const [newSrcUrl, setNewSrcUrl] = useState('');
+  const [savingSource, setSavingSource] = useState(false);
+
+  const [newDomain, setNewDomain] = useState('');
+  const [newDomainLabel, setNewDomainLabel] = useState('');
+  const [newDomainMadhhab, setNewDomainMadhhab] = useState<IslamicMadhhab>('all');
+  const [savingDomain, setSavingDomain] = useState(false);
 
   // FAQ & Scholar Questions
   const [faqs, setFaqs] = useState<VerifiedAnswerRecord[]>([]);
   const [faqQuery, setFaqQuery] = useState('');
+  const [showAddFaq, setShowAddFaq] = useState(false);
+  const [newFaqQ, setNewFaqQ] = useState('');
+  const [newFaqShort, setNewFaqShort] = useState('');
+  const [newFaqDetail, setNewFaqDetail] = useState('');
+  const [newFaqMadhhab, setNewFaqMadhhab] = useState<IslamicMadhhab>('hanafi');
+  const [savingFaq, setSavingFaq] = useState(false);
+
   const [myScholarQuestions, setMyScholarQuestions] = useState<ScholarQuestionRecord[]>([]);
+  const [communityScholarQuestions, setCommunityScholarQuestions] = useState<ScholarQuestionRecord[]>([]);
   const [deskQuestions, setDeskQuestions] = useState<ScholarQuestionRecord[]>([]);
   const [scholarModalOpen, setScholarModalOpen] = useState(false);
   const [scholarDraftQuestion, setScholarDraftQuestion] = useState('');
@@ -201,12 +273,47 @@ export default function IslamicQa() {
     }
   };
 
+  const loadOverview = async () => {
+    try {
+      const res = await apiFetch('/api/qa/overview');
+      if (res.ok) {
+        const data = await res.json();
+        if (data.quota) setOverviewQuota(data.quota);
+        if (data.metrics) setKbMetrics(data.metrics);
+        if (Array.isArray(data.domains)) setKbDomains(data.domains);
+        if (Array.isArray(data.myFeedback)) setMyFeedback(data.myFeedback);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   const loadResearchJobs = async () => {
     try {
       const res = await apiFetch('/api/qa/research-jobs');
       if (res.ok) {
-        const list = await res.json();
-        setResearchJobs(Array.isArray(list) ? list : []);
+        const list: ResearchJobRecord[] = await res.json();
+        const jobs = Array.isArray(list) ? list : [];
+        // Detect freshly completed jobs and load their thread automatically
+        for (const j of jobs) {
+          const prevStatus = prevJobsRef.current[j.id];
+          if (
+            prevStatus &&
+            ['queued', 'searching', 'verifying'].includes(prevStatus) &&
+            j.status === 'completed'
+          ) {
+            setStatusLabel(null);
+            if (j.threadId && !incognito) {
+              setActiveThreadId(j.threadId);
+              setSearchParams({ thread: j.threadId });
+              loadThreadMessages(j.threadId);
+              loadThreads();
+            }
+            loadOverview();
+          }
+          prevJobsRef.current[j.id] = j.status;
+        }
+        setResearchJobs(jobs);
       }
     } catch {
       // ignore
@@ -224,8 +331,12 @@ export default function IslamicQa() {
 
   const loadScholarData = async () => {
     try {
-      const mineRes = await apiFetch('/api/qa/scholar-questions?scope=mine');
+      const [mineRes, commRes] = await Promise.all([
+        apiFetch('/api/qa/scholar-questions?scope=mine'),
+        apiFetch('/api/qa/scholar-questions?scope=community'),
+      ]);
       if (mineRes.ok) setMyScholarQuestions(await mineRes.json());
+      if (commRes.ok) setCommunityScholarQuestions(await commRes.json());
       if (canAnswerScholar) {
         const deskRes = await apiFetch('/api/qa/scholar-questions?scope=desk');
         if (deskRes.ok) setDeskQuestions(await deskRes.json());
@@ -248,7 +359,11 @@ export default function IslamicQa() {
       const res = await apiFetch(`/api/qa/knowledge-browse?${params.toString()}`);
       if (res.ok) {
         const data = await res.json();
-        setKbSources(Array.isArray(data.sources) ? data.sources : []);
+        const srcs = Array.isArray(data.sources) ? data.sources : [];
+        setKbSources(srcs);
+        if (!newPasSourceId && srcs.length > 0) {
+          setNewPasSourceId(srcs[0].id);
+        }
         setKbPassages(Array.isArray(data.passages) ? data.passages : []);
         setKbTotalCount(Number(data.totalPassages || 0));
       }
@@ -261,6 +376,7 @@ export default function IslamicQa() {
 
   useEffect(() => {
     loadThreads();
+    loadOverview();
     loadResearchJobs();
     loadFaq();
     loadKnowledgeBase();
@@ -311,6 +427,7 @@ export default function IslamicQa() {
     setMessages([]);
     setSearchParams({});
     setErrorMsg(null);
+    setStatusLabel(null);
   };
 
   const handleDeleteThread = async (tId: string) => {
@@ -364,8 +481,12 @@ export default function IslamicQa() {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'গবেষণা শুরু করা যায়নি।');
-        setResearchJobs((prev) => [data.job, ...prev]);
-        setStatusLabel('গভীর গবেষণা পটভূমিতে চলছে (≈১–৩ মিনিট)… সম্পন্ন হলে নিচে দেখাবে।');
+        if (data.job) {
+          prevJobsRef.current[data.job.id] = data.job.status;
+          setResearchJobs((prev) => [data.job, ...prev]);
+        }
+        setStatusLabel('গভীর গবেষণা পটভূমিতে চলছে (≈৩০–৯০ সেকেন্ড)… সম্পন্ন হলে স্বয়ংক্রিয়ভাবে এখানে যুক্ত হবে।');
+        await loadOverview();
       } else {
         setTimeout(() => {
           setStatusLabel((cur) => (cur ? 'দলিল ও সূত্র যাচাই করছি…' : cur));
@@ -401,8 +522,10 @@ export default function IslamicQa() {
           setMessages((prev) => [...prev, assistantMsg]);
         }
         setStatusLabel(null);
+        await loadOverview();
       }
     } catch (err: any) {
+      setMessages((prev) => prev.filter((m) => m.id !== tempUserMsg.id));
       setErrorMsg(err?.message || 'প্রশ্ন প্রেরণে সমস্যা হয়েছে।');
       setStatusLabel(null);
     } finally {
@@ -426,9 +549,210 @@ export default function IslamicQa() {
         setMessages((prev) =>
           prev.map((m) => (m.id === msgId ? { ...m, userRating: rating } : m))
         );
+        await loadOverview();
       }
     } catch {
       // ignore
+    }
+  };
+
+  // Shared KB contribution handlers (Admin + Member)
+  const handleClearKbCache = async () => {
+    setClearingCache(true);
+    setKbActionMsg(null);
+    try {
+      const res = await apiFetch('/api/qa/kb/cache/clear', { method: 'POST' });
+      if (res.ok) setKbActionMsg('প্রশ্নোত্তর ক্যাশ পরিষ্কার করা হয়েছে। পরবর্তী প্রশ্ন নতুন করে যাচাই হবে।');
+    } catch {
+      // ignore
+    } finally {
+      setClearingCache(false);
+    }
+  };
+
+  const handleUploadKbDocument = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!docTitle.trim() || (!docFile && !docText.trim()) || docUploading) return;
+    setDocUploading(true);
+    setKbActionMsg(null);
+    try {
+      const fd = new FormData();
+      fd.append('title', docTitle.trim());
+      fd.append('topicTag', docTopic);
+      fd.append('madhhab', docMadhhab);
+      if (docText.trim()) fd.append('text', docText.trim());
+      if (docFile) fd.append('file', docFile);
+
+      const res = await apiFetch('/api/qa/kb/upload-document', {
+        method: 'POST',
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'আপলোড করা যায়নি।');
+      setKbActionMsg(`ডকুমেন্ট সফলভাবে সংযুক্ত হয়েছে (${toBanglaDigits(data.insertedPassages || 0)}টি দলিল অংশ তৈরি হয়েছে)।`);
+      setDocTitle('');
+      setDocText('');
+      setDocFile(null);
+      setKbSubAction('none');
+      await Promise.all([loadKnowledgeBase(), loadOverview()]);
+    } catch (err: any) {
+      setKbActionMsg(err?.message || 'ডকুমেন্ট যোগ করতে সমস্যা হয়েছে।');
+    } finally {
+      setDocUploading(false);
+    }
+  };
+
+  const handleCreateKbPassage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPasRef.trim() || !newPasBangla.trim() || savingPassage) return;
+    setSavingPassage(true);
+    setKbActionMsg(null);
+    try {
+      const res = await apiFetch('/api/qa/kb/passages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sourceId: newPasSourceId || undefined,
+          ref: newPasRef.trim(),
+          grade: newPasGrade.trim() || null,
+          narrator: newPasNarrator.trim() || null,
+          arabicText: newPasArabic.trim() || null,
+          banglaText: newPasBangla.trim(),
+          keywords: newPasKeywords.trim() || null,
+          sourceUrl: newPasUrl.trim() || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'দলিল সংরক্ষণ করা যায়নি।');
+      setKbActionMsg('নতুন দলিল জ্ঞানভান্ডারে যোগ হয়েছে।');
+      setNewPasRef('');
+      setNewPasNarrator('');
+      setNewPasArabic('');
+      setNewPasBangla('');
+      setNewPasKeywords('');
+      setNewPasUrl('');
+      setKbSubAction('none');
+      await Promise.all([loadKnowledgeBase(), loadOverview()]);
+    } catch (err: any) {
+      setKbActionMsg(err?.message || 'দলিল সংরক্ষণে সমস্যা হয়েছে।');
+    } finally {
+      setSavingPassage(false);
+    }
+  };
+
+  const handleCreateKbSource = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newSrcTitle.trim() || savingSource) return;
+    setSavingSource(true);
+    setKbActionMsg(null);
+    try {
+      const res = await apiFetch('/api/qa/kb/sources', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: newSrcTitle.trim(),
+          titleBn: newSrcTitleBn.trim() || newSrcTitle.trim(),
+          type: newSrcType,
+          madhhab: newSrcMadhhab,
+          license: newSrcLicense.trim() || 'Kotbari Member Contribution',
+          url: newSrcUrl.trim() || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'কিতাব যোগ করা যায়নি।');
+      setKbActionMsg(`নতুন কিতাব/উৎস "${data.titleBn || data.title}" যুক্ত হয়েছে।`);
+      setNewSrcTitle('');
+      setNewSrcTitleBn('');
+      setNewSrcUrl('');
+      setKbSubAction('none');
+      await Promise.all([loadKnowledgeBase(), loadOverview()]);
+    } catch (err: any) {
+      setKbActionMsg(err?.message || 'উৎস যোগ করতে সমস্যা হয়েছে।');
+    } finally {
+      setSavingSource(false);
+    }
+  };
+
+  const handleCreateKbDomain = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newDomain.trim() || savingDomain) return;
+    setSavingDomain(true);
+    setKbActionMsg(null);
+    try {
+      const res = await apiFetch('/api/qa/kb/domains', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          domain: newDomain.trim(),
+          labelBn: newDomainLabel.trim() || newDomain.trim(),
+          madhhab: newDomainMadhhab,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'ডোমেইন যোগ করা যায়নি।');
+      setKbActionMsg(`নির্ভরযোগ্য ডোমেইন "${data.domain}" যোগ হয়েছে।`);
+      setNewDomain('');
+      setNewDomainLabel('');
+      setKbSubAction('none');
+      await loadOverview();
+    } catch (err: any) {
+      setKbActionMsg(err?.message || 'ডোমেইন যোগ করতে সমস্যা হয়েছে।');
+    } finally {
+      setSavingDomain(false);
+    }
+  };
+
+  const handleDeleteKbPassage = async (id: string) => {
+    try {
+      const res = await apiFetch(`/api/qa/kb/passages/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        setKbActionMsg('দলিলটি মুছে ফেলা হয়েছে।');
+        await Promise.all([loadKnowledgeBase(), loadOverview()]);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDeleteKbSource = async (id: string) => {
+    try {
+      const res = await apiFetch(`/api/qa/kb/sources/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        if (kbSourceFilter === id) setKbSourceFilter('all');
+        setKbActionMsg('কিতাব/উৎসটি মুছে ফেলা হয়েছে।');
+        await Promise.all([loadKnowledgeBase({ sourceId: kbSourceFilter === id ? 'all' : kbSourceFilter }), loadOverview()]);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCreateFaq = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newFaqQ.trim() || !newFaqShort.trim() || savingFaq) return;
+    setSavingFaq(true);
+    try {
+      const res = await apiFetch('/api/admin/qa/verified-answers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          questionDisplay: newFaqQ.trim(),
+          shortAnswer: newFaqShort.trim(),
+          detailedAnswer: newFaqDetail.trim() || null,
+          madhhab: newFaqMadhhab,
+        }),
+      });
+      if (res.ok) {
+        setNewFaqQ('');
+        setNewFaqShort('');
+        setNewFaqDetail('');
+        setShowAddFaq(false);
+        await Promise.all([loadFaq(), loadOverview()]);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setSavingFaq(false);
     }
   };
 
@@ -529,6 +853,20 @@ export default function IslamicQa() {
           <p className="text-xs sm:text-sm text-muted mt-1">
             কুরআন, সহিহ হাদিস ও প্রামাণ্য ফিকহ থেকে সরাসরি যাচাইকৃত দলিলসহ উত্তর — কোনো অনুমান বা মনগড়া তথ্য নয়।
           </p>
+          {overviewQuota && (
+            <div className="flex flex-wrap items-center gap-2 mt-2 text-[11px] text-muted">
+              <span className="px-2.5 py-0.5 rounded-lg bg-surface-1 border border-line-1 text-text/90">
+                আজকের বাকি প্রশ্ন: দ্রুত <strong className="text-accent-strong">{toBanglaDigits(overviewQuota.quickRemaining)}</strong>/{toBanglaDigits(overviewQuota.quickLimit)} · গভীর গবেষণা <strong className="text-accent-strong">{toBanglaDigits(overviewQuota.deepRemaining)}</strong>/{toBanglaDigits(overviewQuota.deepLimit)}
+              </span>
+              <Link
+                to="/knowledge-base"
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg glass-2 border border-line-1 hover:border-accent/40 text-accent-strong transition-colors"
+              >
+                <Database className="w-3 h-3" />
+                পূর্ণ জ্ঞানভান্ডার ও ডকুমেন্ট কেন্দ্র
+              </Link>
+            </div>
+          )}
         </div>
 
         {/* Section Switcher */}
@@ -554,6 +892,7 @@ export default function IslamicQa() {
               setActiveSection('kb');
               setSearchParams({ tab: 'kb' });
               loadKnowledgeBase();
+              loadOverview();
             }}
             className="gap-1.5 text-xs"
           >
@@ -582,6 +921,7 @@ export default function IslamicQa() {
               setActiveSection('scholar');
               setSearchParams({ tab: 'scholar' });
               loadScholarData();
+              loadOverview();
             }}
             className="gap-1.5 text-xs"
           >
@@ -1161,7 +1501,22 @@ export default function IslamicQa() {
 
             {/* Bottom Input Composer */}
             <Card className="lg:sticky lg:bottom-3 z-10 border-line-2 shadow-lg">
-              <CardContent className="p-3">
+              <CardContent className="p-3 space-y-2">
+                {messages.length > 0 && !incognito && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-muted">
+                    <span>
+                      চলমান আলাপে ফলোআপ প্রশ্ন করছেন — নতুন বিষয়ের জন্য ডানের বাটনে ক্লিক করুন
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleStartNewThread}
+                      className="text-accent-strong hover:underline font-medium inline-flex items-center gap-1"
+                    >
+                      <Plus className="w-3 h-3" />
+                      নতুন আলাপ শুরু করুন
+                    </button>
+                  </div>
+                )}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -1193,7 +1548,11 @@ export default function IslamicQa() {
                     type="text"
                     value={questionInput}
                     onChange={(e) => setQuestionInput(e.target.value)}
-                    placeholder="আপনার মাসআলা বা দ্বীনি প্রশ্ন লিখুন (যেমন: সফরে নামাজ কসর কখন পড়ব?)..."
+                    placeholder={
+                      messages.length > 0
+                        ? 'এই বিষয়ে ফলোআপ প্রশ্ন বা নতুন মাসআলা লিখুন...'
+                        : 'আপনার মাসআলা বা দ্বীনি প্রশ্ন লিখুন (যেমন: সফরে নামাজ কসর কখন পড়ব?)...'
+                    }
                     className="flex-1 bg-surface-1 border border-line-2 rounded-xl px-3.5 py-2.5 text-sm text-text placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50"
                   />
 
@@ -1218,172 +1577,580 @@ export default function IslamicQa() {
         </div>
       )}
 
-      {/* SECTION 2A: READ-ONLY KNOWLEDGE BASE FOR ALL MEMBERS */}
+      {/* SECTION 2A: SHARED KNOWLEDGE BASE (BROWSE + MEMBER/ADMIN CONTRIBUTIONS) */}
       {activeSection === 'kb' && (
-        <Card>
-          <CardHeader>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <CardTitle className="text-lg flex items-center gap-2">
-                  <Database className="w-5 h-5 text-accent" />
-                  যাচাইকৃত ইসলামি জ্ঞানভান্ডার ও দলিলসমূহ
-                </CardTitle>
-                <p className="text-xs text-muted mt-1">
-                  পোর্টালের {toBanglaDigits(kbSources.length)}টি প্রামাণ্য উৎস থেকে {toBanglaDigits(kbTotalCount)}টি কুরআন, সহিহ হাদিস ও ফিকহ দলিল সরাসরি পড়ুন।
-                </p>
+        <div className="space-y-4">
+          {/* Compact KB Metrics Strip */}
+          {kbMetrics && (
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              <div className="p-3 rounded-2xl glass-2 border border-line-1">
+                <div className="text-[11px] text-muted">প্রামাণ্য কিতাব/উৎস</div>
+                <div className="text-lg font-semibold text-text mt-0.5">{toBanglaDigits(kbMetrics.totalSources)}</div>
               </div>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  loadKnowledgeBase();
-                }}
-                className="flex items-center gap-2"
-              >
-                <input
-                  type="text"
-                  value={kbQuery}
-                  onChange={(e) => setKbQuery(e.target.value)}
-                  placeholder="দলিল, সূরা, হাদিস বা বিষয় খুঁজুন..."
-                  className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text w-48 sm:w-64"
-                />
-                <Button type="submit" size="sm" variant="outline" disabled={kbLoading}>
-                  {kbLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-                </Button>
-              </form>
+              <div className="p-3 rounded-2xl glass-2 border border-line-1">
+                <div className="text-[11px] text-muted">মোট দলিল/প্যাসেজ</div>
+                <div className="text-lg font-semibold text-text mt-0.5">{toBanglaDigits(kbMetrics.totalPassages)}</div>
+              </div>
+              <div className="p-3 rounded-2xl glass-2 border border-line-1">
+                <div className="text-[11px] text-muted">যাচাইকৃত FAQ</div>
+                <div className="text-lg font-semibold text-text mt-0.5">{toBanglaDigits(kbMetrics.verifiedFaqCount)}</div>
+              </div>
+              <div className="p-3 rounded-2xl glass-2 border border-line-1">
+                <div className="text-[11px] text-muted">নির্ভরযোগ্য ডোমেইন</div>
+                <div className="text-lg font-semibold text-text mt-0.5">{toBanglaDigits(kbDomains.length)}</div>
+              </div>
+              <div className="p-3 rounded-2xl glass-2 border border-line-1 col-span-2 sm:col-span-1">
+                <div className="text-[11px] text-muted">মাসিক ওয়েব সার্চ</div>
+                <div className="text-lg font-semibold text-text mt-0.5">
+                  {toBanglaDigits(kbMetrics.monthlySearchCount)}/{toBanglaDigits(kbMetrics.monthlySearchLimit)}
+                </div>
+              </div>
             </div>
+          )}
 
-            {/* Type & Source Filter Pills */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-line-1">
-              {[
-                { id: 'all', label: 'সব ধরন' },
-                { id: 'quran', label: 'কুরআন' },
-                { id: 'hadith', label: 'সহিহ হাদিস' },
-                { id: 'fiqh', label: 'ফিকহ' },
-                { id: 'fatwa', label: 'ফতোয়া ও দাওয়াহ' },
-              ].map((t) => (
-                <button
-                  key={t.id}
+          <Card>
+            <CardHeader className="space-y-3">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="text-lg flex items-center gap-2">
+                    <Database className="w-5 h-5 text-accent" />
+                    যাচাইকৃত ইসলামি জ্ঞানভান্ডার ও দলিলসমূহ
+                  </CardTitle>
+                  <p className="text-xs text-muted mt-1">
+                    পোর্টালের {toBanglaDigits(kbSources.length)}টি প্রামাণ্য উৎস থেকে {toBanglaDigits(kbTotalCount)}টি কুরআন, সহিহ হাদিস ও ফিকহ দলিল পড়ুন অথবা নতুন দলিল/নোট যোগ করুন।
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleClearKbCache}
+                    disabled={clearingCache}
+                    className="gap-1.5 text-xs"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${clearingCache ? 'animate-spin' : ''}`} />
+                    ক্যাশ রিসেট
+                  </Button>
+                  <Link
+                    to="/knowledge-base"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent/15 border border-accent/35 text-xs font-medium text-accent-strong hover:bg-accent/25 transition-colors"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    পূর্ণ ব্যবস্থাপনা কেন্দ্র
+                  </Link>
+                </div>
+              </div>
+
+              {/* Action Bar for Member & Admin Contributions */}
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-line-1">
+                <Button
                   type="button"
-                  onClick={() => {
-                    setKbTypeFilter(t.id);
-                    loadKnowledgeBase({ type: t.id });
-                  }}
-                  className={`px-2.5 py-1 rounded-xl text-xs font-medium border transition-colors ${
-                    kbTypeFilter === t.id
-                      ? 'bg-accent text-bg border-accent font-semibold'
-                      : 'bg-surface-1 border-line-1 text-text/85 hover:bg-surface-2'
-                  }`}
+                  size="sm"
+                  variant={kbSubAction === 'doc' ? 'default' : 'outline'}
+                  onClick={() => setKbSubAction((cur) => (cur === 'doc' ? 'none' : 'doc'))}
+                  className="gap-1.5 text-xs"
                 >
-                  {t.label}
-                </button>
-              ))}
+                  <Upload className="w-3.5 h-3.5" />
+                  ডকুমেন্ট/PDF আপলোড
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={kbSubAction === 'passage' ? 'default' : 'outline'}
+                  onClick={() => setKbSubAction((cur) => (cur === 'passage' ? 'none' : 'passage'))}
+                  className="gap-1.5 text-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  দলিল/প্যাসেজ যোগ
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={kbSubAction === 'source' ? 'default' : 'outline'}
+                  onClick={() => setKbSubAction((cur) => (cur === 'source' ? 'none' : 'source'))}
+                  className="gap-1.5 text-xs"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  নতুন কিতাব/উৎস
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={kbSubAction === 'domain' ? 'default' : 'outline'}
+                  onClick={() => setKbSubAction((cur) => (cur === 'domain' ? 'none' : 'domain'))}
+                  className="gap-1.5 text-xs"
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  নির্ভরযোগ্য ডোমেইন
+                </Button>
 
-              <select
-                value={kbSourceFilter}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setKbSourceFilter(val);
-                  loadKnowledgeBase({ sourceId: val });
-                }}
-                aria-label="উৎস অনুযায়ী বাছাই"
-                className="ml-auto bg-surface-1 border border-line-2 rounded-xl px-2.5 py-1 text-xs text-text max-w-full sm:max-w-[240px]"
-              >
-                <option value="all">সব কিতাব/উৎস ({toBanglaDigits(kbSources.length)})</option>
-                {kbSources.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.titleBn || s.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </CardHeader>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    loadKnowledgeBase();
+                  }}
+                  className="flex items-center gap-1.5 ml-auto w-full sm:w-auto"
+                >
+                  <input
+                    type="text"
+                    value={kbQuery}
+                    onChange={(e) => setKbQuery(e.target.value)}
+                    placeholder="দলিল, সূরা, হাদিস বা বিষয় খুঁজুন..."
+                    className="flex-1 bg-surface-1 border border-line-2 rounded-xl px-3 py-1.5 text-xs text-text sm:w-56"
+                  />
+                  <Button type="submit" size="sm" variant="outline" disabled={kbLoading}>
+                    {kbLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                  </Button>
+                </form>
+              </div>
 
-          <CardContent className="space-y-3">
-            {kbLoading && kbPassages.length === 0 ? (
-              <div className="py-8 flex items-center justify-center gap-2 text-xs text-muted">
-                <Loader2 className="w-4 h-4 animate-spin text-accent" />
-                <span>দলিল লোড হচ্ছে...</span>
-              </div>
-            ) : kbPassages.length === 0 ? (
-              <div className="text-xs text-muted py-6 text-center">
-                এই ফিল্টারে কোনো দলিল পাওয়া যায়নি। অন্য কীওয়ার্ড দিয়ে খুঁজে দেখুন।
-              </div>
-            ) : (
-              kbPassages.map((p) => (
-                <div key={p.id} className="p-4 rounded-2xl glass-2 border border-line-1 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge variant="outline" className="text-[11px] font-semibold">
-                        {p.ref}
-                      </Badge>
-                      {p.grade && (
-                        <Badge variant="success" className="text-[10px]">
-                          {p.grade}
-                        </Badge>
-                      )}
-                      <span className="text-[11px] text-muted">
-                        {p.sourceTitleBn || p.sourceTitle}
-                      </span>
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 px-2.5 text-[11px] text-accent-strong"
-                      onClick={() => {
-                        setQuestionInput(`${p.ref} — এর বিস্তারিত ব্যাখ্যা ও আমলের নিয়ম কী?`);
-                        setActiveSection('chat');
-                        setSearchParams({});
-                      }}
+              {kbActionMsg && (
+                <div className="p-2.5 rounded-xl bg-accent/12 border border-accent/30 text-xs text-text flex items-center justify-between gap-2">
+                  <span>{kbActionMsg}</span>
+                  <button type="button" onClick={() => setKbActionMsg(null)} className="text-muted hover:text-text">
+                    ✕
+                  </button>
+                </div>
+              )}
+
+              {/* Collapsible Contribution Drawer */}
+              {kbSubAction === 'doc' && (
+                <form onSubmit={handleUploadKbDocument} className="p-4 rounded-2xl glass-2 border border-accent/30 space-y-3">
+                  <div className="text-xs font-semibold text-accent-strong">PDF, TXT, MD বা সরাসরি নোট যোগ করুন</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <input
+                      type="text"
+                      required
+                      value={docTitle}
+                      onChange={(e) => setDocTitle(e.target.value)}
+                      placeholder="ডকুমেন্টের শিরোনাম (যেমন: তাহাজ্জুদ ও বিতর নোট)"
+                      className="sm:col-span-2 bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                    />
+                    <select
+                      value={docMadhhab}
+                      onChange={(e) => setDocMadhhab(e.target.value as IslamicMadhhab)}
+                      className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
                     >
-                      এই দলিল নিয়ে প্রশ্ন করুন
+                      {MADHHAB_OPTIONS.map((m) => (
+                        <option key={m.value} value={m.value}>{m.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
+                    <input
+                      type="file"
+                      accept=".pdf,.txt,.md,.csv"
+                      onChange={(e) => setDocFile(e.target.files?.[0] || null)}
+                      className="text-xs text-muted file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-line-2 file:bg-surface-1 file:text-xs file:text-text"
+                    />
+                    <select
+                      value={docTopic}
+                      onChange={(e) => setDocTopic(e.target.value)}
+                      className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                    >
+                      <option value="salah">বিষয়: সালাত ও ইবাদত</option>
+                      <option value="fasting">বিষয়: রোজা ও সিয়াম</option>
+                      <option value="zakat">বিষয়: যাকাত ও দান</option>
+                      <option value="fiqh">বিষয়: সাধারণ ফিকহ</option>
+                      <option value="dawah">বিষয়: দাওয়াহ ও আখলাক</option>
+                    </select>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={docText}
+                    onChange={(e) => setDocText(e.target.value)}
+                    placeholder="ফাইল না থাকলে সরাসরি প্রামাণ্য বাংলা পাঠ্য এখানে পেস্ট করুন..."
+                    className="w-full bg-surface-1 border border-line-2 rounded-xl p-3 text-xs text-text"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <Button type="button" size="sm" variant="outline" onClick={() => setKbSubAction('none')}>বাতিল</Button>
+                    <Button type="submit" size="sm" disabled={docUploading}>
+                      {docUploading ? 'প্রক্রিয়াকরণ হচ্ছে...' : 'জ্ঞানভান্ডারে যুক্ত করুন'}
                     </Button>
                   </div>
+                </form>
+              )}
 
-                  {p.arabicText && (
-                    <div
-                      dir="rtl"
-                      lang="ar"
-                      className="p-2.5 rounded-xl bg-surface-1/80 text-right font-serif text-base sm:text-lg leading-loose text-text"
+              {kbSubAction === 'passage' && (
+                <form onSubmit={handleCreateKbPassage} className="p-4 rounded-2xl glass-2 border border-accent/30 space-y-3">
+                  <div className="text-xs font-semibold text-accent-strong">নতুন আয়াত, হাদিস বা ফিকহ দলিল যোগ করুন</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <select
+                      value={newPasSourceId}
+                      onChange={(e) => setNewPasSourceId(e.target.value)}
+                      className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
                     >
-                      {p.arabicText}
-                    </div>
-                  )}
+                      <option value="">স্বয়ংক্রিয় ব্যক্তিগত নোটবুক</option>
+                      {kbSources.map((s) => (
+                        <option key={s.id} value={s.id}>{s.titleBn || s.title}</option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      required
+                      value={newPasRef}
+                      onChange={(e) => setNewPasRef(e.target.value)}
+                      placeholder="রেফারেন্স (যেমন: সহিহ বুখারি ১১২০)"
+                      className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                    />
+                    <input
+                      type="text"
+                      value={newPasGrade}
+                      onChange={(e) => setNewPasGrade(e.target.value)}
+                      placeholder="মান (যেমন: সহিহ / ফিকহ)"
+                      className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      value={newPasNarrator}
+                      onChange={(e) => setNewPasNarrator(e.target.value)}
+                      placeholder="বর্ণনাকারী (ঐচ্ছিক)"
+                      className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                    />
+                    <input
+                      type="text"
+                      value={newPasKeywords}
+                      onChange={(e) => setNewPasKeywords(e.target.value)}
+                      placeholder="কীওয়ার্ড (যেমন: তাহাজ্জুদ, রাতের নামাজ)"
+                      className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                    />
+                  </div>
+                  <textarea
+                    rows={2}
+                    dir="rtl"
+                    value={newPasArabic}
+                    onChange={(e) => setNewPasArabic(e.target.value)}
+                    placeholder="মূল আরবি পাঠ্য (ঐচ্ছিক)"
+                    className="w-full bg-surface-1 border border-line-2 rounded-xl p-2.5 text-xs text-text"
+                  />
+                  <textarea
+                    rows={3}
+                    required
+                    value={newPasBangla}
+                    onChange={(e) => setNewPasBangla(e.target.value)}
+                    placeholder="বাংলা অনুবাদ ও ব্যাখ্যা লিখুন..."
+                    className="w-full bg-surface-1 border border-line-2 rounded-xl p-2.5 text-xs text-text"
+                  />
+                  <input
+                    type="url"
+                    value={newPasUrl}
+                    onChange={(e) => setNewPasUrl(e.target.value)}
+                    placeholder="মূল সূত্রের URL (ঐচ্ছিক)"
+                    className="w-full bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <Button type="button" size="sm" variant="outline" onClick={() => setKbSubAction('none')}>বাতিল</Button>
+                    <Button type="submit" size="sm" disabled={savingPassage}>
+                      {savingPassage ? 'সংরক্ষণ হচ্ছে...' : 'দলিল সংরক্ষণ করুন'}
+                    </Button>
+                  </div>
+                </form>
+              )}
 
-                  <p className="text-xs sm:text-sm text-text/90 leading-relaxed">{p.banglaText}</p>
+              {kbSubAction === 'source' && (
+                <form onSubmit={handleCreateKbSource} className="p-4 rounded-2xl glass-2 border border-accent/30 space-y-3">
+                  <div className="text-xs font-semibold text-accent-strong">নতুন প্রামাণ্য কিতাব বা উৎস যোগ করুন</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      required
+                      value={newSrcTitleBn}
+                      onChange={(e) => setNewSrcTitleBn(e.target.value)}
+                      placeholder="বাংলা শিরোনাম (যেমন: বেহেশতী জেওর)"
+                      className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={newSrcTitle}
+                      onChange={(e) => setNewSrcTitle(e.target.value)}
+                      placeholder="ইংরেজি/মূল শিরোনাম (যেমন: Bahishti Zewar)"
+                      className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                    />
+                    <select
+                      value={newSrcType}
+                      onChange={(e) => setNewSrcType(e.target.value as any)}
+                      className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                    >
+                      <option value="quran">কুরআন</option>
+                      <option value="hadith">সহিহ হাদিস</option>
+                      <option value="fiqh">ফিকহ</option>
+                      <option value="fatwa">ফতোয়া ও দাওয়াহ</option>
+                      <option value="custom_doc">সংকলিত নথি</option>
+                    </select>
+                    <select
+                      value={newSrcMadhhab}
+                      onChange={(e) => setNewSrcMadhhab(e.target.value as IslamicMadhhab)}
+                      className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                    >
+                      {MADHHAB_OPTIONS.map((m) => (
+                        <option key={m.value} value={m.value}>{m.label}</option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={newSrcLicense}
+                      onChange={(e) => setNewSrcLicense(e.target.value)}
+                      placeholder="লাইসেন্স/স্বত্ব"
+                      className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                    />
+                    <input
+                      type="url"
+                      value={newSrcUrl}
+                      onChange={(e) => setNewSrcUrl(e.target.value)}
+                      placeholder="সূত্র লিংক (ঐচ্ছিক)"
+                      className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <Button type="button" size="sm" variant="outline" onClick={() => setKbSubAction('none')}>বাতিল</Button>
+                    <Button type="submit" size="sm" disabled={savingSource}>
+                      {savingSource ? 'সংরক্ষণ হচ্ছে...' : 'কিতাব যুক্ত করুন'}
+                    </Button>
+                  </div>
+                </form>
+              )}
 
-                  {(p.narrator || p.sourceUrl) && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted pt-1 border-t border-line-1">
-                      <span>{p.narrator ? `বর্ণনাকারী: ${p.narrator}` : ''}</span>
-                      {p.sourceUrl && (
-                        <a
-                          href={p.sourceUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-accent-strong hover:underline"
+              {kbSubAction === 'domain' && (
+                <form onSubmit={handleCreateKbDomain} className="p-4 rounded-2xl glass-2 border border-accent/30 space-y-3">
+                  <div className="text-xs font-semibold text-accent-strong">অনুমোদিত ইসলামি ওয়েব ডোমেইন যোগ করুন</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <input
+                      type="text"
+                      required
+                      value={newDomain}
+                      onChange={(e) => setNewDomain(e.target.value)}
+                      placeholder="ডোমেইন (যেমন: alkawsar.com)"
+                      className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                    />
+                    <input
+                      type="text"
+                      value={newDomainLabel}
+                      onChange={(e) => setNewDomainLabel(e.target.value)}
+                      placeholder="বাংলা নাম (যেমন: মাসিক আলকাউসার)"
+                      className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                    />
+                    <select
+                      value={newDomainMadhhab}
+                      onChange={(e) => setNewDomainMadhhab(e.target.value as IslamicMadhhab)}
+                      className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                    >
+                      {MADHHAB_OPTIONS.map((m) => (
+                        <option key={m.value} value={m.value}>{m.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <Button type="button" size="sm" variant="outline" onClick={() => setKbSubAction('none')}>বাতিল</Button>
+                    <Button type="submit" size="sm" disabled={savingDomain}>
+                      {savingDomain ? 'যোগ হচ্ছে...' : 'ডোমেইন যোগ করুন'}
+                    </Button>
+                  </div>
+                </form>
+              )}
+
+              {/* Type & Source Filter */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-line-1">
+                {[
+                  { id: 'all', label: 'সব ধরন' },
+                  { id: 'quran', label: 'কুরআন' },
+                  { id: 'hadith', label: 'সহিহ হাদিস' },
+                  { id: 'fiqh', label: 'ফিকহ' },
+                  { id: 'fatwa', label: 'ফতোয়া ও দাওয়াহ' },
+                  { id: 'custom_doc', label: 'নথি' },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setKbTypeFilter(t.id);
+                      loadKnowledgeBase({ type: t.id });
+                    }}
+                    className={`px-2.5 py-1 rounded-xl text-xs font-medium border transition-colors ${
+                      kbTypeFilter === t.id
+                        ? 'bg-accent text-bg border-accent font-semibold'
+                        : 'bg-surface-1 border-line-1 text-text/85 hover:bg-surface-2'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+
+                <select
+                  value={kbSourceFilter}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setKbSourceFilter(val);
+                    loadKnowledgeBase({ sourceId: val });
+                  }}
+                  aria-label="উৎস অনুযায়ী বাছাই"
+                  className="ml-auto bg-surface-1 border border-line-2 rounded-xl px-2.5 py-1 text-xs text-text max-w-full sm:max-w-[240px]"
+                >
+                  <option value="all">সব কিতাব/উৎস ({toBanglaDigits(kbSources.length)})</option>
+                  {kbSources.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.titleBn || s.title} ({toBanglaDigits(s.passageCount ?? 0)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Active Sources & Trusted Domains Summary */}
+              {kbSources.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {kbSources.map((s) => (
+                    <div
+                      key={s.id}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] border ${
+                        kbSourceFilter === s.id
+                          ? 'bg-accent/15 border-accent/40 text-accent-strong'
+                          : 'bg-surface-1 border-line-1 text-muted'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = kbSourceFilter === s.id ? 'all' : s.id;
+                          setKbSourceFilter(next);
+                          loadKnowledgeBase({ sourceId: next });
+                        }}
+                        className="hover:text-text"
+                      >
+                        {s.titleBn || s.title} ({toBanglaDigits(s.passageCount ?? 0)})
+                      </button>
+                      {(s.isMine || isAdmin) && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteKbSource(s.id)}
+                          aria-label="উৎস মুছুন"
+                          className="text-muted hover:text-bad ml-0.5"
                         >
-                          মূল সূত্র দেখুন <ExternalLink className="w-3 h-3" />
-                        </a>
+                          <Trash2 className="w-3 h-3" />
+                        </button>
                       )}
                     </div>
-                  )}
+                  ))}
                 </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
+              )}
+
+              {kbDomains.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted pt-1 border-t border-line-1">
+                  <span className="font-medium text-text/80 flex items-center gap-1">
+                    <Globe className="w-3 h-3 text-accent" /> অনুমোদিত ওয়েব সূত্র:
+                  </span>
+                  {kbDomains.map((d) => (
+                    <span key={d.id} className="px-2 py-0.5 rounded-lg bg-surface-1 border border-line-1">
+                      {d.labelBn} ({d.domain})
+                    </span>
+                  ))}
+                </div>
+              )}
+            </CardHeader>
+
+            <CardContent className="space-y-3">
+              {kbLoading && kbPassages.length === 0 ? (
+                <div className="py-8 flex items-center justify-center gap-2 text-xs text-muted">
+                  <Loader2 className="w-4 h-4 animate-spin text-accent" />
+                  <span>দলিল লোড হচ্ছে...</span>
+                </div>
+              ) : kbPassages.length === 0 ? (
+                <div className="text-xs text-muted py-6 text-center">
+                  এই ফিল্টারে কোনো দলিল পাওয়া যায়নি। অন্য কীওয়ার্ড দিয়ে খুঁজে দেখুন।
+                </div>
+              ) : (
+                kbPassages.map((p) => (
+                  <div key={p.id} className="p-4 rounded-2xl glass-2 border border-line-1 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="outline" className="text-[11px] font-semibold">
+                          {p.ref}
+                        </Badge>
+                        {p.grade && (
+                          <Badge variant="success" className="text-[10px]">
+                            {p.grade}
+                          </Badge>
+                        )}
+                        <span className="text-[11px] text-muted">
+                          {p.sourceTitleBn || p.sourceTitle}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2.5 text-[11px] text-accent-strong"
+                          onClick={() => {
+                            setQuestionInput(`${p.ref} — এর বিস্তারিত ব্যাখ্যা ও আমলের নিয়ম কী?`);
+                            setActiveSection('chat');
+                            setSearchParams({});
+                          }}
+                        >
+                          এই দলিল নিয়ে প্রশ্ন করুন
+                        </Button>
+                        {(p.isMine || isAdmin) && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            aria-label="দলিল মুছুন"
+                            onClick={() => handleDeleteKbPassage(p.id)}
+                            className="h-7 w-7 p-0 text-muted hover:text-bad"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    {p.arabicText && (
+                      <div
+                        dir="rtl"
+                        lang="ar"
+                        className="p-2.5 rounded-xl bg-surface-1/80 text-right font-serif text-base sm:text-lg leading-loose text-text"
+                      >
+                        {p.arabicText}
+                      </div>
+                    )}
+
+                    <p className="text-xs sm:text-sm text-text/90 leading-relaxed">{p.banglaText}</p>
+
+                    {(p.narrator || p.sourceUrl) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted pt-1 border-t border-line-1">
+                        <span>{p.narrator ? `বর্ণনাকারী: ${p.narrator}` : ''}</span>
+                        {p.sourceUrl && (
+                          <a
+                            href={p.sourceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-accent-strong hover:underline"
+                          >
+                            মূল সূত্র দেখুন <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </div>
       )}
 
       {/* SECTION 2: VERIFIED FAQ */}
       {activeSection === 'faq' && (
         <Card>
-          <CardHeader>
+          <CardHeader className="space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <CardTitle className="text-lg flex items-center gap-2">
                 <BookOpen className="w-5 h-5 text-accent" />
                 আলেম কর্তৃক যাচাইকৃত সাধারণ প্রশ্নোত্তর (FAQ)
               </CardTitle>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="text"
                   value={faqQuery}
@@ -1395,8 +2162,65 @@ export default function IslamicQa() {
                 <Button type="button" size="sm" variant="outline" onClick={loadFaq}>
                   <Search className="w-3.5 h-3.5" />
                 </Button>
+                {canAnswerScholar && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setShowAddFaq((v) => !v)}
+                    className="gap-1 text-xs"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    নতুন FAQ
+                  </Button>
+                )}
               </div>
             </div>
+
+            {canAnswerScholar && showAddFaq && (
+              <form onSubmit={handleCreateFaq} className="p-4 rounded-2xl glass-2 border border-accent/30 space-y-2.5">
+                <div className="text-xs font-semibold text-accent-strong">নতুন যাচাইকৃত FAQ যোগ করুন</div>
+                <input
+                  type="text"
+                  required
+                  value={newFaqQ}
+                  onChange={(e) => setNewFaqQ(e.target.value)}
+                  placeholder="প্রশ্ন..."
+                  className="w-full bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                />
+                <textarea
+                  rows={2}
+                  required
+                  value={newFaqShort}
+                  onChange={(e) => setNewFaqShort(e.target.value)}
+                  placeholder="সংক্ষিপ্ত যাচাইকৃত উত্তর..."
+                  className="w-full bg-surface-1 border border-line-2 rounded-xl p-2.5 text-xs text-text"
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={newFaqDetail}
+                    onChange={(e) => setNewFaqDetail(e.target.value)}
+                    placeholder="বিস্তারিত বা সূত্র (ঐচ্ছিক)"
+                    className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                  />
+                  <select
+                    value={newFaqMadhhab}
+                    onChange={(e) => setNewFaqMadhhab(e.target.value as IslamicMadhhab)}
+                    className="bg-surface-1 border border-line-2 rounded-xl px-3 py-2 text-xs text-text"
+                  >
+                    {MADHHAB_OPTIONS.map((m) => (
+                      <option key={m.value} value={m.value}>{m.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <Button type="button" size="sm" variant="outline" onClick={() => setShowAddFaq(false)}>বাতিল</Button>
+                  <Button type="submit" size="sm" disabled={savingFaq}>
+                    {savingFaq ? 'সংরক্ষণ হচ্ছে...' : 'FAQ সংরক্ষণ করুন'}
+                  </Button>
+                </div>
+              </form>
+            )}
           </CardHeader>
           <CardContent className="space-y-3">
             {faqs.length === 0 ? (
@@ -1406,7 +2230,7 @@ export default function IslamicQa() {
             ) : (
               faqs.map((faq) => (
                 <div key={faq.id} className="p-4 rounded-2xl glass-2 border border-line-1 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="font-semibold text-sm text-text">{faq.questionDisplay}</div>
                     <Badge variant="success">✓ যাচাইকৃত FAQ</Badge>
                   </div>
@@ -1416,6 +2240,23 @@ export default function IslamicQa() {
                       {faq.detailedAnswer}
                     </p>
                   )}
+                  <div className="pt-1 flex justify-end">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setActiveThreadId(null);
+                        setMessages([]);
+                        setActiveSection('chat');
+                        setSearchParams({});
+                        setQuestionInput(`${faq.questionDisplay} — এ বিষয়ে আরও বিস্তারিত জানতে চাই`);
+                      }}
+                      className="h-7 px-2.5 text-[11px] text-accent-strong"
+                    >
+                      এই বিষয়ে ফলোআপ জিজ্ঞেস করুন
+                    </Button>
+                  </div>
                 </div>
               ))
             )}
@@ -1423,12 +2264,12 @@ export default function IslamicQa() {
         </Card>
       )}
 
-      {/* SECTION 3: ASK A SCHOLAR & SCHOLAR DESK */}
+      {/* SECTION 3: ASK A SCHOLAR, COMMUNITY ANSWERS, FEEDBACK STATUS & SCHOLAR DESK */}
       {activeSection === 'scholar' && (
         <div className="space-y-5">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-muted">
-              জটিল পারিবারিক, তালাক, উত্তরাধিকার বা ব্যক্তিগত মাসআলা সরাসরি পোর্টালের আলেমদের কাছে পাঠান।
+              জটিল পারিবারিক, তালাক, উত্তরাধিকার বা ব্যক্তিগত মাসআলা সরাসরি পোর্টালের আলেমদের কাছে পাঠান অথবা পূর্বে উত্তরপ্রাপ্ত মাসআলা পড়ুন।
             </p>
             <Button
               type="button"
@@ -1528,6 +2369,66 @@ export default function IslamicQa() {
               )}
             </CardContent>
           </Card>
+
+          {/* Community Answered Scholar Questions (Visible to all members) */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-good" />
+                উত্তরপ্রাপ্ত কমিউনিটি মাসআলা ({toBanglaDigits(communityScholarQuestions.length)})
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {communityScholarQuestions.length === 0 ? (
+                <div className="text-xs text-muted py-3">এখনো কোনো কমিউনিটি প্রশ্নোত্তর প্রকাশিত হয়নি।</div>
+              ) : (
+                communityScholarQuestions.map((sq) => (
+                  <div key={sq.id} className="p-4 rounded-2xl glass-2 border border-line-1 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-sm font-medium text-text">{sq.question}</div>
+                      <Badge variant="success">উত্তর সম্পন্ন ✓</Badge>
+                    </div>
+                    {sq.scholarAnswer && (
+                      <div className="p-3 rounded-xl bg-surface-1 border border-line-1 text-xs text-text space-y-1">
+                        <div className="font-semibold text-accent-strong">
+                          আলেমের উত্তর ({sq.answeredByName || 'আলেম'}):
+                        </div>
+                        <p className="whitespace-pre-line leading-relaxed">{sq.scholarAnswer}</p>
+                        {sq.scholarReferences && (
+                          <div className="text-[11px] text-muted pt-1">সূত্র: {sq.scholarReferences}</div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+
+          {/* My Reported Answer Statuses (👎) */}
+          {myFeedback.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Flag className="w-4 h-4 text-accent" />
+                  আমার পাঠানো ভুল/অসম্পূর্ণ উত্তর রিপোর্ট ({toBanglaDigits(myFeedback.length)})
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2.5">
+                {myFeedback.map((fb) => (
+                  <div key={fb.id} className="p-3.5 rounded-2xl glass-2 border border-line-1 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs font-semibold text-text">{fb.question}</div>
+                      <Badge variant={fb.resolved ? 'success' : 'warning'}>
+                        {fb.resolved ? 'সমাধান সম্পন্ন ✓' : 'পর্যালোচনাধীন'}
+                      </Badge>
+                    </div>
+                    {fb.reason && <p className="text-[11px] text-muted">রিপোর্টের কারণ: {fb.reason}</p>}
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
         </div>
       )}
 

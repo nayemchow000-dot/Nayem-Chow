@@ -36,11 +36,14 @@ import type {
 } from '../types';
 
 export default function AdminKnowledgeBase() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, hasPermission, featureFlags } = useAuth();
+  const canAnswerScholar = isAdmin || hasPermission('answerQuestions');
+  const hasAccess = isAdmin || Boolean(featureFlags.featureIslamicQa);
   const [tab, setTab] = useState<'sources' | 'passages' | 'domains' | 'feedback' | 'faq'>('sources');
   const [metrics, setMetrics] = useState<QaUsageMetrics | null>(null);
-  const [sources, setSources] = useState<IslamicSourceRecord[]>([]);
-  const [passages, setPassages] = useState<IslamicPassageRecord[]>([]);
+  const [quota, setQuota] = useState<{ quickRemaining: number; quickLimit: number; deepRemaining: number; deepLimit: number } | null>(null);
+  const [sources, setSources] = useState<Array<IslamicSourceRecord & { isMine?: boolean }>>([]);
+  const [passages, setPassages] = useState<Array<IslamicPassageRecord & { isMine?: boolean }>>([]);
   const [domains, setDomains] = useState<TrustedDomainRecord[]>([]);
   const [feedbackQueue, setFeedbackQueue] = useState<QaFeedbackQueueItem[]>([]);
   const [verifiedFaqs, setVerifiedFaqs] = useState<VerifiedAnswerRecord[]>([]);
@@ -80,38 +83,68 @@ export default function AdminKnowledgeBase() {
 
   const loadAll = async () => {
     try {
-      const [mRes, sRes, pRes, dRes, fRes, vRes] = await Promise.all([
-        apiFetch('/api/admin/qa/metrics'),
-        apiFetch('/api/admin/qa/sources'),
-        apiFetch(`/api/admin/qa/passages?q=${encodeURIComponent(pasSearch)}`),
-        apiFetch('/api/admin/qa/domains'),
-        apiFetch('/api/admin/qa/feedback-queue'),
-        apiFetch('/api/admin/qa/verified-answers'),
-      ]);
-      if (mRes.ok) setMetrics(await mRes.json());
-      if (sRes.ok) {
-        const list = await sRes.json();
-        setSources(list);
-        if (!pasSourceId && list[0]?.id) setPasSourceId(list[0].id);
+      if (isAdmin) {
+        const [mRes, sRes, pRes, dRes, fRes, vRes, oRes] = await Promise.all([
+          apiFetch('/api/admin/qa/metrics'),
+          apiFetch('/api/admin/qa/sources'),
+          apiFetch(`/api/admin/qa/passages?q=${encodeURIComponent(pasSearch)}`),
+          apiFetch('/api/admin/qa/domains'),
+          apiFetch('/api/admin/qa/feedback-queue'),
+          apiFetch('/api/admin/qa/verified-answers'),
+          apiFetch('/api/qa/overview'),
+        ]);
+        if (mRes.ok) setMetrics(await mRes.json());
+        if (oRes.ok) {
+          const ov = await oRes.json();
+          if (ov.quota) setQuota(ov.quota);
+        }
+        if (sRes.ok) {
+          const list = await sRes.json();
+          setSources(list);
+          if (!pasSourceId && list[0]?.id) setPasSourceId(list[0].id);
+        }
+        if (pRes.ok) setPassages(await pRes.json());
+        if (dRes.ok) setDomains(await dRes.json());
+        if (fRes.ok) setFeedbackQueue(await fRes.json());
+        if (vRes.ok) setVerifiedFaqs(await vRes.json());
+      } else {
+        const [ovRes, kbRes, faqRes] = await Promise.all([
+          apiFetch('/api/qa/overview'),
+          apiFetch(`/api/qa/knowledge-browse?q=${encodeURIComponent(pasSearch)}&limit=300`),
+          apiFetch('/api/qa/faq'),
+        ]);
+        if (ovRes.ok) {
+          const ov = await ovRes.json();
+          if (ov.metrics) setMetrics(ov.metrics);
+          if (ov.quota) setQuota(ov.quota);
+          if (Array.isArray(ov.domains)) setDomains(ov.domains);
+          if (Array.isArray(ov.myFeedback)) setFeedbackQueue(ov.myFeedback);
+        }
+        if (kbRes.ok) {
+          const kb = await kbRes.json();
+          const srcs = Array.isArray(kb.sources) ? kb.sources : [];
+          setSources(srcs);
+          if (!pasSourceId && srcs[0]?.id) setPasSourceId(srcs[0].id);
+          setPassages(Array.isArray(kb.passages) ? kb.passages : []);
+        }
+        if (faqRes.ok) {
+          setVerifiedFaqs(await faqRes.json());
+        }
       }
-      if (pRes.ok) setPassages(await pRes.json());
-      if (dRes.ok) setDomains(await dRes.json());
-      if (fRes.ok) setFeedbackQueue(await fRes.json());
-      if (vRes.ok) setVerifiedFaqs(await vRes.json());
     } catch {
       // ignore
     }
   };
 
   useEffect(() => {
-    if (isAdmin) loadAll();
-  }, [isAdmin]);
+    if (hasAccess) loadAll();
+  }, [isAdmin, hasAccess]);
 
-  if (!isAdmin) {
+  if (!hasAccess) {
     return (
       <div className="p-8 text-center">
         <Card className="max-w-md mx-auto p-6">
-          <p className="text-sm text-bad-text">এই পেজটি শুধুমাত্র অ্যাডমিনের জন্য সংরক্ষিত।</p>
+          <p className="text-sm text-bad-text">জ্ঞানভান্ডার ও প্রশ্নোত্তর ফিচারটি বর্তমানে বন্ধ রয়েছে।</p>
         </Card>
       </div>
     );
@@ -120,7 +153,8 @@ export default function AdminKnowledgeBase() {
   const handleAddSource = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!srcTitle.trim() || !srcLicense.trim()) return;
-    const res = await apiFetch('/api/admin/qa/sources', {
+    const endpoint = isAdmin ? '/api/admin/qa/sources' : '/api/qa/kb/sources';
+    const res = await apiFetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -131,11 +165,14 @@ export default function AdminKnowledgeBase() {
         madhhab: srcMadhhab,
       }),
     });
+    const d = await res.json().catch(() => ({}));
     if (res.ok) {
       setSrcTitle('');
       setSrcTitleBn('');
       setStatusMsg('নতুন সূত্র সংরক্ষিত হয়েছে ✓');
       loadAll();
+    } else {
+      setStatusMsg(d.error || 'সূত্র যোগ করা যায়নি');
     }
   };
 
@@ -151,7 +188,8 @@ export default function AdminKnowledgeBase() {
       if (docText.trim()) form.append('text', docText.trim());
       if (docFile) form.append('file', docFile);
 
-      const res = await apiFetch('/api/admin/qa/upload-document', {
+      const endpoint = isAdmin ? '/api/admin/qa/upload-document' : '/api/qa/kb/upload-document';
+      const res = await apiFetch(endpoint, {
         method: 'POST',
         body: form,
       });
@@ -171,18 +209,20 @@ export default function AdminKnowledgeBase() {
 
   const handleAddPassage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pasSourceId || !pasRef.trim() || !pasBangla.trim()) return;
-    const res = await apiFetch('/api/admin/qa/passages', {
+    if (!pasRef.trim() || !pasBangla.trim()) return;
+    const endpoint = isAdmin ? '/api/admin/qa/passages' : '/api/qa/kb/passages';
+    const res = await apiFetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        sourceId: pasSourceId,
+        sourceId: pasSourceId || undefined,
         ref: pasRef.trim(),
         arabicText: pasArabic.trim() || null,
         banglaText: pasBangla.trim(),
         keywords: pasKeywords.trim() || null,
       }),
     });
+    const d = await res.json().catch(() => ({}));
     if (res.ok) {
       setPasRef('');
       setPasArabic('');
@@ -190,13 +230,16 @@ export default function AdminKnowledgeBase() {
       setPasKeywords('');
       setStatusMsg('নতুন প্যাসেজ যুক্ত হয়েছে ✓');
       loadAll();
+    } else {
+      setStatusMsg(d.error || 'প্যাসেজ যোগ করা যায়নি');
     }
   };
 
   const handleAddDomain = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newDomain.trim()) return;
-    const res = await apiFetch('/api/admin/qa/domains', {
+    const endpoint = isAdmin ? '/api/admin/qa/domains' : '/api/qa/kb/domains';
+    const res = await apiFetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -205,11 +248,14 @@ export default function AdminKnowledgeBase() {
         madhhab: newDomainMadhhab,
       }),
     });
+    const d = await res.json().catch(() => ({}));
     if (res.ok) {
       setNewDomain('');
       setNewDomainLabel('');
       setStatusMsg('নিরাপদ ডোমেইন যুক্ত হয়েছে ✓');
       loadAll();
+    } else {
+      setStatusMsg(d.error || 'ডোমেইন যোগ করা যায়নি');
     }
   };
 
@@ -241,20 +287,25 @@ export default function AdminKnowledgeBase() {
         <div>
           <span className="eyebrow">KNOWLEDGE BASE &amp; VERIFICATION</span>
           <h1 className="text-2xl sm:text-3xl font-serif italic tracking-tight text-text mt-1">
-            ইসলামি জ্ঞানভান্ডার ও FAQ প্রশাসন
+            {isAdmin ? 'ইসলামি জ্ঞানভান্ডার ও FAQ প্রশাসন' : 'ইসলামি জ্ঞানভান্ডার ও দলিল কেন্দ্র'}
           </h1>
           <p className="text-xs sm:text-sm text-muted mt-1">
-            উন্মুক্ত-লাইসেন্স সূত্র, ডকুমেন্ট ইনডেক্সিং, নির্ভরযোগ্য ওয়েব ডোমেইন, ভুল রিপোর্ট রিভিউ ও কোটা পর্যবেক্ষণ।
+            উন্মুক্ত-লাইসেন্স সূত্র, ডকুমেন্ট ইনডেক্সিং, নির্ভরযোগ্য ওয়েব ডোমেইন, ভুল রিপোর্ট ও কোটা পর্যবেক্ষণ।
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {quota && (
+            <Badge variant="outline" className="text-[11px] py-1 px-2.5">
+              আজকের বাকি প্রশ্ন: {toBanglaDigits(quota.quickRemaining)}/{toBanglaDigits(quota.quickLimit)} · গবেষণা: {toBanglaDigits(quota.deepRemaining)}/{toBanglaDigits(quota.deepLimit)}
+            </Badge>
+          )}
           <Button
             type="button"
             size="sm"
             variant="outline"
             onClick={async () => {
-              await apiFetch('/api/admin/qa/cache/clear', { method: 'POST' });
+              await apiFetch(isAdmin ? '/api/admin/qa/cache/clear' : '/api/qa/kb/cache/clear', { method: 'POST' });
               setStatusMsg('প্রশ্নোত্তর ক্যাশ পরিষ্কার করা হয়েছে ✓');
             }}
             className="text-xs gap-1.5"
@@ -480,22 +531,31 @@ export default function AdminKnowledgeBase() {
                         {s.type} · Tier {toBanglaDigits(s.trustTier)} · {toBanglaDigits(s.passageCount || 0)}টি প্যাসেজ · {s.license}
                       </div>
                     </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={s.isActive ? 'outline' : 'ghost'}
-                      className="h-7 text-[10px] shrink-0"
-                      onClick={async () => {
-                        await apiFetch(`/api/admin/qa/sources/${s.id}`, {
-                          method: 'PUT',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ isActive: !s.isActive }),
-                        });
-                        loadAll();
-                      }}
-                    >
-                      {s.isActive ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
-                    </Button>
+                    {(isAdmin || s.isMine) ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={s.isActive ? 'outline' : 'ghost'}
+                        className="h-7 text-[10px] shrink-0"
+                        onClick={async () => {
+                          await apiFetch(
+                            isAdmin ? `/api/admin/qa/sources/${s.id}` : `/api/qa/kb/sources/${s.id}`,
+                            {
+                              method: 'PUT',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ isActive: !s.isActive }),
+                            }
+                          );
+                          loadAll();
+                        }}
+                      >
+                        {s.isActive ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
+                      </Button>
+                    ) : (
+                      <Badge variant="outline" className="text-[10px] shrink-0">
+                        {s.isActive ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
+                      </Badge>
+                    )}
                   </div>
                 ))}
               </div>
@@ -590,18 +650,23 @@ export default function AdminKnowledgeBase() {
                     <div className="font-semibold text-accent-strong">{p.ref}</div>
                     <p className="text-text/90 line-clamp-2">{p.banglaText}</p>
                   </div>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    className="h-7 w-7 text-muted hover:text-bad shrink-0"
-                    onClick={async () => {
-                      await apiFetch(`/api/admin/qa/passages/${p.id}`, { method: 'DELETE' });
-                      loadAll();
-                    }}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </Button>
+                  {(isAdmin || p.isMine) && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7 text-muted hover:text-bad shrink-0"
+                      onClick={async () => {
+                        await apiFetch(
+                          isAdmin ? `/api/admin/qa/passages/${p.id}` : `/api/qa/kb/passages/${p.id}`,
+                          { method: 'DELETE' }
+                        );
+                        loadAll();
+                      }}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </Button>
+                  )}
                 </div>
               ))}
             </CardContent>
@@ -655,36 +720,38 @@ export default function AdminKnowledgeBase() {
                     </div>
                     {d.notes && <div className="text-[11px] text-muted">{d.notes}</div>}
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={d.isActive ? 'outline' : 'ghost'}
-                      className="h-7 text-[11px]"
-                      onClick={async () => {
-                        await apiFetch(`/api/admin/qa/domains/${d.id}`, {
-                          method: 'PUT',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ isActive: !d.isActive }),
-                        });
-                        loadAll();
-                      }}
-                    >
-                      {d.isActive ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="h-7 w-7 text-muted hover:text-bad"
-                      onClick={async () => {
-                        await apiFetch(`/api/admin/qa/domains/${d.id}`, { method: 'DELETE' });
-                        loadAll();
-                      }}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
+                  {isAdmin && (
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={d.isActive ? 'outline' : 'ghost'}
+                        className="h-7 text-[11px]"
+                        onClick={async () => {
+                          await apiFetch(`/api/admin/qa/domains/${d.id}`, {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ isActive: !d.isActive }),
+                          });
+                          loadAll();
+                        }}
+                      >
+                        {d.isActive ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 text-muted hover:text-bad"
+                        onClick={async () => {
+                          await apiFetch(`/api/admin/qa/domains/${d.id}`, { method: 'DELETE' });
+                          loadAll();
+                        }}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -696,7 +763,9 @@ export default function AdminKnowledgeBase() {
       {tab === 'feedback' && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">ভুল বা অসম্পূর্ণ উত্তরের রিপোর্ট কিউ (👎)</CardTitle>
+            <CardTitle className="text-base">
+              {isAdmin ? 'ভুল বা অসম্পূর্ণ উত্তরের রিপোর্ট কিউ (👎)' : 'আমার ভুল বা অসম্পূর্ণ উত্তরের রিপোর্টসমূহ (👎)'}
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-xs">
             {feedbackQueue.length === 0 ? (
@@ -712,7 +781,7 @@ export default function AdminKnowledgeBase() {
                   </div>
                   {fb.reason && <div className="text-bad-text">কারণ: {fb.reason}</div>}
                   <div className="text-muted line-clamp-2">উত্তর: {fb.shortAnswer}</div>
-                  {!fb.resolved && (
+                  {isAdmin && !fb.resolved && (
                     <Button
                       type="button"
                       size="sm"
@@ -743,25 +812,27 @@ export default function AdminKnowledgeBase() {
             <CardTitle className="text-base">যাচাইকৃত FAQ ব্যবস্থাপনা</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4 text-xs">
-            <form onSubmit={handleAddVerifiedFaq} className="space-y-2 pb-3 border-b border-line-1">
-              <input
-                type="text"
-                value={faqQuestion}
-                onChange={(e) => setFaqQuestion(e.target.value)}
-                placeholder="সাধারণ প্রশ্ন..."
-                className="w-full rounded-xl bg-surface-1 border border-line-2 px-3 py-2 text-text"
-                required
-              />
-              <textarea
-                rows={3}
-                value={faqShortAnswer}
-                onChange={(e) => setFaqShortAnswer(e.target.value)}
-                placeholder="আলেমের চূড়ান্ত যাচাইকৃত উত্তর..."
-                className="w-full rounded-xl bg-surface-1 border border-line-2 p-3 text-text"
-                required
-              />
-              <Button type="submit" size="sm">FAQ যোগ করুন</Button>
-            </form>
+            {canAnswerScholar && (
+              <form onSubmit={handleAddVerifiedFaq} className="space-y-2 pb-3 border-b border-line-1">
+                <input
+                  type="text"
+                  value={faqQuestion}
+                  onChange={(e) => setFaqQuestion(e.target.value)}
+                  placeholder="সাধারণ প্রশ্ন..."
+                  className="w-full rounded-xl bg-surface-1 border border-line-2 px-3 py-2 text-text"
+                  required
+                />
+                <textarea
+                  rows={3}
+                  value={faqShortAnswer}
+                  onChange={(e) => setFaqShortAnswer(e.target.value)}
+                  placeholder="আলেমের চূড়ান্ত যাচাইকৃত উত্তর..."
+                  className="w-full rounded-xl bg-surface-1 border border-line-2 p-3 text-text"
+                  required
+                />
+                <Button type="submit" size="sm">FAQ যোগ করুন</Button>
+              </form>
+            )}
 
             <div className="space-y-2">
               {verifiedFaqs.map((v) => (
@@ -770,18 +841,20 @@ export default function AdminKnowledgeBase() {
                     <div className="font-semibold text-text">{v.questionDisplay}</div>
                     <div className="text-muted mt-0.5">{v.shortAnswer}</div>
                   </div>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    className="h-7 w-7 text-muted hover:text-bad shrink-0"
-                    onClick={async () => {
-                      await apiFetch(`/api/admin/qa/verified-answers/${v.id}`, { method: 'DELETE' });
-                      loadAll();
-                    }}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </Button>
+                  {isAdmin && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7 text-muted hover:text-bad shrink-0"
+                      onClick={async () => {
+                        await apiFetch(`/api/admin/qa/verified-answers/${v.id}`, { method: 'DELETE' });
+                        loadAll();
+                      }}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </Button>
+                  )}
                 </div>
               ))}
             </div>

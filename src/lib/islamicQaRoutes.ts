@@ -409,7 +409,103 @@ islamicQaRouter.get('/qa/faq', async (req, res) => {
   }
 });
 
-// Read-only Knowledge Base browse for all authenticated members (when featureIslamicQa is enabled)
+// Overview: KB Metrics, User's Remaining Daily Quota, Trusted Domains & Own Feedback Status
+islamicQaRouter.get('/qa/overview', async (req, res) => {
+  try {
+    await ensureAiTables();
+    const authUser = await resolveAuthUser(req);
+    if (!authUser) return res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
+
+    const flags = await getPortalFeatureFlags();
+    if (!flags.featureIslamicQa && authUser.role !== 'admin') {
+      return res.status(403).json({ error: 'মাসআলা ও প্রশ্নোত্তর ফিচারটি বর্তমানে বন্ধ রয়েছে।' });
+    }
+
+    const [quickQuota, deepQuota, srcAgg, pasAgg, faqAgg, openScholarAgg, wrongAgg, usageAgg, domainRows, myFbRows] =
+      await Promise.all([
+        checkAndEnforceDailyQuota(authUser.userId, 'quick'),
+        checkAndEnforceDailyQuota(authUser.userId, 'deep'),
+        db.select({ cnt: sql<number>`count(*)::int` }).from(islamicSources).where(eq(islamicSources.isActive, true)),
+        db.select({ cnt: sql<number>`count(*)::int` }).from(islamicPassages),
+        db.select({ cnt: sql<number>`count(*)::int` }).from(verifiedAnswers).where(eq(verifiedAnswers.isActive, true)),
+        db.select({ cnt: sql<number>`count(*) filter (where ${scholarQuestions.status} = 'open')::int` }).from(scholarQuestions),
+        db.select({ cnt: sql<number>`count(*) filter (where ${qaFeedback.reportedWrong} = true and ${qaFeedback.resolved} = false)::int` }).from(qaFeedback),
+        db
+          .select({
+            totalQuestions: sql<number>`count(*)::int`,
+            quickCount: sql<number>`count(*) filter (where ${qaUsageLogs.mode} = 'quick')::int`,
+            deepCount: sql<number>`count(*) filter (where ${qaUsageLogs.mode} = 'deep')::int`,
+            cacheHitCount: sql<number>`count(*) filter (where ${qaUsageLogs.fromCache} = true)::int`,
+            avgLatencyMs: sql<number>`coalesce(round(avg(${qaUsageLogs.latencyMs})), 0)::int`,
+          })
+          .from(qaUsageLogs),
+        db.select().from(trustedDomains).where(eq(trustedDomains.isActive, true)).orderBy(asc(trustedDomains.trustTier), asc(trustedDomains.domain)),
+        db
+          .select({
+            id: qaFeedback.id,
+            messageId: qaFeedback.messageId,
+            rating: qaFeedback.rating,
+            reason: qaFeedback.reason,
+            reportedWrong: qaFeedback.reportedWrong,
+            resolved: qaFeedback.resolved,
+            createdAt: qaFeedback.createdAt,
+            content: qaMessages.content,
+            payload: qaMessages.payload,
+          })
+          .from(qaFeedback)
+          .innerJoin(qaMessages, eq(qaFeedback.messageId, qaMessages.id))
+          .where(and(eq(qaFeedback.accountId, authUser.userId), eq(qaFeedback.reportedWrong, true)))
+          .orderBy(desc(qaFeedback.createdAt))
+          .limit(30),
+      ]);
+
+    const currentMonth = getDhakaDateStr(0).slice(0, 7);
+    const brandRows = await db.select().from(brandingSettings).where(eq(brandingSettings.id, 1));
+    const b = brandRows[0];
+    const monthlySearchCount =
+      b?.islamicQaSearchMonth === currentMonth ? (b?.islamicQaSearchMonthlyCount ?? 0) : 0;
+
+    res.json({
+      quota: {
+        quickRemaining: quickQuota.remaining,
+        quickLimit: quickQuota.limit,
+        deepRemaining: deepQuota.remaining,
+        deepLimit: deepQuota.limit,
+      },
+      metrics: {
+        totalQuestions: usageAgg[0]?.totalQuestions ?? 0,
+        quickCount: usageAgg[0]?.quickCount ?? 0,
+        deepCount: usageAgg[0]?.deepCount ?? 0,
+        cacheHitCount: usageAgg[0]?.cacheHitCount ?? 0,
+        avgLatencyMs: usageAgg[0]?.avgLatencyMs ?? 0,
+        monthlySearchCount,
+        monthlySearchLimit: b?.islamicQaSearchMonthlyLimit ?? 4000,
+        currentMonth,
+        openScholarQuestions: openScholarAgg[0]?.cnt ?? 0,
+        unresolvedWrongReports: wrongAgg[0]?.cnt ?? 0,
+        totalSources: srcAgg[0]?.cnt ?? 0,
+        totalPassages: pasAgg[0]?.cnt ?? 0,
+        verifiedFaqCount: faqAgg[0]?.cnt ?? 0,
+      },
+      domains: domainRows,
+      myFeedback: myFbRows.map((r) => ({
+        id: r.id,
+        messageId: r.messageId,
+        rating: r.rating,
+        reason: r.reason,
+        reportedWrong: r.reportedWrong,
+        resolved: r.resolved,
+        question: (r.payload as any)?.question || '—',
+        shortAnswer: r.content,
+        createdAt: r.createdAt,
+      })),
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Knowledge Base browse for all authenticated members (when featureIslamicQa is enabled)
 islamicQaRouter.get('/qa/knowledge-browse', async (req, res) => {
   try {
     await ensureAiTables();
@@ -424,6 +520,8 @@ islamicQaRouter.get('/qa/knowledge-browse', async (req, res) => {
     const q = String(req.query.q || '').trim().toLowerCase();
     const sourceId = String(req.query.sourceId || '').trim();
     const sourceType = String(req.query.type || '').trim();
+    const limit = Math.min(500, Math.max(10, Number(req.query.limit) || 300));
+    const offset = Math.max(0, Number(req.query.offset) || 0);
 
     const activeSources = await db
       .select({
@@ -434,10 +532,21 @@ islamicQaRouter.get('/qa/knowledge-browse', async (req, res) => {
         madhhab: islamicSources.madhhab,
         trustTier: islamicSources.trustTier,
         author: islamicSources.author,
+        license: islamicSources.license,
+        isActive: islamicSources.isActive,
       })
       .from(islamicSources)
       .where(eq(islamicSources.isActive, true))
       .orderBy(asc(islamicSources.trustTier), asc(islamicSources.title));
+
+    const counts = await db
+      .select({
+        sourceId: islamicPassages.sourceId,
+        cnt: sql<number>`count(*)::int`,
+      })
+      .from(islamicPassages)
+      .groupBy(islamicPassages.sourceId);
+    const countMap = new Map(counts.map((c) => [c.sourceId, c.cnt]));
 
     const joinedPassages = await db
       .select({
@@ -457,6 +566,7 @@ islamicQaRouter.get('/qa/knowledge-browse', async (req, res) => {
         sourceTitleBn: islamicSources.titleBn,
         sourceType: islamicSources.type,
         sourceMadhhab: islamicSources.madhhab,
+        sourceAuthor: islamicSources.author,
         trustTier: islamicSources.trustTier,
       })
       .from(islamicPassages)
@@ -475,9 +585,16 @@ islamicQaRouter.get('/qa/knowledge-browse', async (req, res) => {
     });
 
     res.json({
-      sources: activeSources,
+      sources: activeSources.map((s) => ({
+        ...s,
+        passageCount: countMap.get(s.id) ?? 0,
+        isMine: authUser.role === 'admin' || s.author === authUser.username,
+      })),
       totalPassages: filtered.length,
-      passages: filtered.slice(0, 80),
+      passages: filtered.slice(offset, offset + limit).map((p) => ({
+        ...p,
+        isMine: authUser.role === 'admin' || p.sourceAuthor === authUser.username,
+      })),
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -532,6 +649,13 @@ islamicQaRouter.get('/qa/scholar-questions', async (req, res) => {
     const rows =
       scope === 'desk'
         ? await db.select().from(scholarQuestions).orderBy(desc(scholarQuestions.createdAt)).limit(80)
+        : scope === 'community'
+        ? await db
+            .select()
+            .from(scholarQuestions)
+            .where(eq(scholarQuestions.status, 'answered'))
+            .orderBy(desc(scholarQuestions.answeredAt))
+            .limit(60)
         : await db
             .select()
             .from(scholarQuestions)
@@ -542,7 +666,12 @@ islamicQaRouter.get('/qa/scholar-questions', async (req, res) => {
     res.json(
       rows.map((r) => ({
         ...r,
-        askedByName: scope === 'desk' ? nameMap.get(r.askedByAccountId) || 'সদস্য' : authUser.username,
+        askedByName:
+          scope === 'desk'
+            ? nameMap.get(r.askedByAccountId) || 'সদস্য'
+            : scope === 'community'
+            ? 'সদস্য'
+            : authUser.username,
         answeredByName: r.answeredByAccountId ? nameMap.get(r.answeredByAccountId) || 'আলেম' : null,
       }))
     );
@@ -1232,6 +1361,350 @@ islamicQaRouter.get('/admin/qa/metrics', async (req, res) => {
       totalPassages: pasAgg?.cnt ?? 0,
       verifiedFaqCount: faqAgg?.cnt ?? 0,
     });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==========================================
+// 5. SHARED MEMBER + ADMIN KNOWLEDGE BASE ENDPOINTS (/qa/kb/*)
+// ==========================================
+
+async function requireQaFeatureUser(req: any, res: any) {
+  await ensureAiTables();
+  const authUser = await resolveAuthUser(req);
+  if (!authUser) {
+    res.status(401).json({ error: 'অনুগ্রহ করে লগইন করুন।' });
+    return null;
+  }
+  const flags = await getPortalFeatureFlags();
+  if (!flags.featureIslamicQa && authUser.role !== 'admin') {
+    res.status(403).json({ error: 'জ্ঞানভান্ডার ও প্রশ্নোত্তর ফিচারটি বর্তমানে বন্ধ রয়েছে।' });
+    return null;
+  }
+  return authUser;
+}
+
+islamicQaRouter.post('/qa/kb/sources', async (req, res) => {
+  try {
+    const authUser = await requireQaFeatureUser(req, res);
+    if (!authUser) return;
+
+    const title = String(req.body?.title || '').trim();
+    const type = String(req.body?.type || 'fiqh').trim();
+    const license = String(req.body?.license || 'Kotbari Member Contribution').trim();
+    if (!title || !license) {
+      return res.status(400).json({ error: 'উৎসের নাম এবং লাইসেন্স উল্লেখ করা বাধ্যতামূলক।' });
+    }
+
+    const [created] = await db
+      .insert(islamicSources)
+      .values({
+        title,
+        titleBn: req.body?.titleBn ? String(req.body.titleBn).trim() : title,
+        type,
+        author: authUser.username,
+        madhhab: req.body?.madhhab ? String(req.body.madhhab).trim() : 'all',
+        language: req.body?.language ? String(req.body.language).trim() : 'bn',
+        license,
+        url: req.body?.url ? String(req.body.url).trim() : null,
+        trustTier: authUser.role === 'admin' ? Number(req.body?.trustTier) || 2 : 3,
+        isActive: req.body?.isActive !== false,
+      })
+      .returning();
+
+    await invalidateQaCacheForQuestion();
+    res.status(201).json({ ...created, passageCount: 0, isMine: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+islamicQaRouter.put('/qa/kb/sources/:id', async (req, res) => {
+  try {
+    const authUser = await requireQaFeatureUser(req, res);
+    if (!authUser) return;
+
+    const id = String(req.params.id || '');
+    if (!UUID_REGEX.test(id)) return res.status(400).json({ error: 'Invalid source ID' });
+
+    const existing = await db.select().from(islamicSources).where(eq(islamicSources.id, id));
+    if (existing.length === 0) return res.status(404).json({ error: 'উৎস পাওয়া যায়নি।' });
+    if (authUser.role !== 'admin' && existing[0].author !== authUser.username) {
+      return res.status(403).json({ error: 'কেবল আপনার নিজের যুক্ত করা উৎস পরিবর্তন করতে পারবেন।' });
+    }
+
+    const updates: Record<string, any> = {};
+    if (req.body?.isActive !== undefined) updates.isActive = Boolean(req.body.isActive);
+    if (req.body?.titleBn !== undefined) updates.titleBn = req.body.titleBn;
+    if (authUser.role === 'admin' && req.body?.trustTier !== undefined) {
+      updates.trustTier = Number(req.body.trustTier) || 2;
+    }
+
+    const [updated] = await db.update(islamicSources).set(updates).where(eq(islamicSources.id, id)).returning();
+    await invalidateQaCacheForQuestion();
+    res.json(updated);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+islamicQaRouter.delete('/qa/kb/sources/:id', async (req, res) => {
+  try {
+    const authUser = await requireQaFeatureUser(req, res);
+    if (!authUser) return;
+
+    const id = String(req.params.id || '');
+    if (!UUID_REGEX.test(id)) return res.status(400).json({ error: 'Invalid source ID' });
+
+    const existing = await db.select().from(islamicSources).where(eq(islamicSources.id, id));
+    if (existing.length === 0) return res.status(404).json({ error: 'উৎস পাওয়া যায়নি।' });
+    if (authUser.role !== 'admin' && existing[0].author !== authUser.username) {
+      return res.status(403).json({ error: 'কেবল আপনার নিজের যুক্ত করা উৎস মুছতে পারবেন।' });
+    }
+
+    await db.delete(islamicSources).where(eq(islamicSources.id, id));
+    await invalidateQaCacheForQuestion();
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+islamicQaRouter.post('/qa/kb/passages', async (req, res) => {
+  try {
+    const authUser = await requireQaFeatureUser(req, res);
+    if (!authUser) return;
+
+    let sourceId = String(req.body?.sourceId || '').trim();
+    const ref = String(req.body?.ref || '').trim();
+    const banglaText = String(req.body?.banglaText || '').trim();
+
+    if (!ref || !banglaText) {
+      return res.status(400).json({ error: 'রেফারেন্স এবং বাংলা পাঠ্য আবশ্যক।' });
+    }
+
+    if (!UUID_REGEX.test(sourceId)) {
+      const existingPersonal = await db
+        .select()
+        .from(islamicSources)
+        .where(eq(islamicSources.author, authUser.username))
+        .limit(1);
+      if (existingPersonal.length > 0) {
+        sourceId = existingPersonal[0].id;
+      } else {
+        const [createdSrc] = await db
+          .insert(islamicSources)
+          .values({
+            title: `${authUser.username} Notes`,
+            titleBn: `${authUser.username} সংকলিত নোট`,
+            type: 'custom_doc',
+            author: authUser.username,
+            madhhab: 'hanafi',
+            language: 'bn',
+            license: 'Kotbari Member Contribution',
+            trustTier: 3,
+            isActive: true,
+          })
+          .returning();
+        sourceId = createdSrc.id;
+      }
+    }
+
+    const [created] = await db
+      .insert(islamicPassages)
+      .values({
+        sourceId,
+        ref,
+        book: req.body?.book ? String(req.body.book).trim() : null,
+        number: req.body?.number ? String(req.body.number).trim() : null,
+        grade: req.body?.grade ? String(req.body.grade).trim() : null,
+        narrator: req.body?.narrator ? String(req.body.narrator).trim() : null,
+        arabicText: req.body?.arabicText ? String(req.body.arabicText).trim() : null,
+        banglaText,
+        topicTags: Array.isArray(req.body?.topicTags) ? req.body.topicTags : [],
+        keywords: req.body?.keywords ? String(req.body.keywords).trim() : null,
+        sourceUrl: req.body?.sourceUrl ? String(req.body.sourceUrl).trim() : null,
+      })
+      .returning();
+
+    await invalidateQaCacheForQuestion();
+    res.status(201).json(created);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+islamicQaRouter.delete('/qa/kb/passages/:id', async (req, res) => {
+  try {
+    const authUser = await requireQaFeatureUser(req, res);
+    if (!authUser) return;
+
+    const id = String(req.params.id || '');
+    if (!UUID_REGEX.test(id)) return res.status(400).json({ error: 'Invalid passage ID' });
+
+    const existing = await db
+      .select({ id: islamicPassages.id, sourceAuthor: islamicSources.author })
+      .from(islamicPassages)
+      .innerJoin(islamicSources, eq(islamicPassages.sourceId, islamicSources.id))
+      .where(eq(islamicPassages.id, id));
+    if (existing.length === 0) return res.status(404).json({ error: 'প্যাসেজ পাওয়া যায়নি।' });
+    if (authUser.role !== 'admin' && existing[0].sourceAuthor !== authUser.username) {
+      return res.status(403).json({ error: 'কেবল আপনার নিজের যুক্ত করা প্যাসেজ মুছতে পারবেন।' });
+    }
+
+    await db.delete(islamicPassages).where(eq(islamicPassages.id, id));
+    await invalidateQaCacheForQuestion();
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+islamicQaRouter.post(
+  '/qa/kb/upload-document',
+  docUpload.single('file'),
+  async (req, res) => {
+    try {
+      const authUser = await requireQaFeatureUser(req, res);
+      if (!authUser) return;
+
+      const title = String(req.body?.title || req.file?.originalname || '').trim();
+      const license = String(req.body?.license || 'Kotbari Curated Document').trim();
+      const type = String(req.body?.type || 'custom_doc').trim();
+      const madhhab = req.body?.madhhab ? String(req.body.madhhab).trim() : 'hanafi';
+      const topicTag = String(req.body?.topicTag || 'general').trim();
+      const rawBodyText = String(req.body?.text || '').trim();
+
+      if (!title) {
+        return res.status(400).json({ error: 'ডকুমেন্টের শিরোনাম লিখুন।' });
+      }
+
+      let extractedText = rawBodyText;
+      if (req.file) {
+        const isPdf =
+          req.file.mimetype === 'application/pdf' ||
+          /\.pdf$/i.test(req.file.originalname || '');
+        if (isPdf) {
+          const ai = getAiClient();
+          const chain = getModelChain('fast');
+          const model = chain[0] || 'gemini-3.1-flash-lite';
+          const resp = await Promise.race([
+            ai.models.generateContent({
+              model,
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      inlineData: {
+                        mimeType: 'application/pdf',
+                        data: req.file.buffer.toString('base64'),
+                      },
+                    },
+                    {
+                      text: 'Extract the clean readable Bengali/Arabic/English text sections from this Islamic document. Preserve paragraph breaks. Output plain text only.',
+                    },
+                  ],
+                },
+              ],
+            }),
+            new Promise<never>((_, rej) => setTimeout(() => rej(new Error('PDF প্রক্রিয়াকরণের সময়সীমা অতিক্রম করেছে।')), 18000)),
+          ]);
+          extractedText = (resp.text || '').trim();
+        } else {
+          extractedText = req.file.buffer.toString('utf-8').trim();
+        }
+      }
+
+      if (!extractedText) {
+        return res.status(400).json({ error: 'ডকুমেন্ট থেকে কোনো পাঠ্য পাওয়া যায়নি।' });
+      }
+
+      const chunks = splitDocumentIntoPassages(extractedText, 750);
+      if (chunks.length === 0) {
+        return res.status(400).json({ error: 'ডকুমেন্টে পাঠ্য খণ্ড তৈরি করা যায়নি।' });
+      }
+
+      const [source] = await db
+        .insert(islamicSources)
+        .values({
+          title,
+          titleBn: title,
+          type,
+          author: authUser.username,
+          madhhab,
+          language: 'bn',
+          license,
+          trustTier: 3,
+          isActive: true,
+        })
+        .returning();
+
+      let insertedCount = 0;
+      for (let i = 0; i < chunks.length; i++) {
+        await db.insert(islamicPassages).values({
+          sourceId: source.id,
+          ref: `${title} — অংশ ${i + 1}`,
+          book: title,
+          number: String(i + 1),
+          grade: 'সংকলিত নথি',
+          banglaText: chunks[i],
+          topicTags: [topicTag],
+          keywords: title,
+        });
+        insertedCount++;
+      }
+
+      await invalidateQaCacheForQuestion();
+      res.status(201).json({ source, insertedPassages: insertedCount });
+    } catch (err: any) {
+      console.error('[Shared KB Upload Document Error]', err);
+      res.status(500).json({ error: err?.message || 'ডকুমেন্ট প্রক্রিয়াকরণে সমস্যা হয়েছে।' });
+    }
+  }
+);
+
+islamicQaRouter.post('/qa/kb/domains', async (req, res) => {
+  try {
+    const authUser = await requireQaFeatureUser(req, res);
+    if (!authUser) return;
+
+    const rawDomain = String(req.body?.domain || '')
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, '')
+      .replace(/^www\./, '')
+      .split('/')[0];
+    const labelBn = String(req.body?.labelBn || rawDomain).trim();
+    if (!rawDomain || !rawDomain.includes('.')) {
+      return res.status(400).json({ error: 'সঠিক ডোমেইন লিখুন (যেমন: alkawsar.com)।' });
+    }
+
+    const [created] = await db
+      .insert(trustedDomains)
+      .values({
+        domain: rawDomain,
+        labelBn,
+        madhhab: req.body?.madhhab ? String(req.body.madhhab).trim() : 'all',
+        trustTier: authUser.role === 'admin' ? Number(req.body?.trustTier) || 2 : 3,
+        notes: req.body?.notes ? String(req.body.notes).trim() : `যোগ করেছেন: ${authUser.username}`,
+        isActive: true,
+      })
+      .returning();
+
+    res.status(201).json(created);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+islamicQaRouter.post('/qa/kb/cache/clear', async (req, res) => {
+  try {
+    const authUser = await requireQaFeatureUser(req, res);
+    if (!authUser) return;
+    await invalidateQaCacheForQuestion();
+    res.json({ success: true });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
