@@ -235,6 +235,10 @@ export default function IslamicQa() {
   const [reportReason, setReportReason] = useState('');
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const activeThreadIdRef = useRef<string | null>(activeThreadId);
+  useEffect(() => {
+    activeThreadIdRef.current = activeThreadId;
+  }, [activeThreadId]);
 
   const recorder = useVoiceRecorder({
     mode: 'command',
@@ -261,7 +265,7 @@ export default function IslamicQa() {
   const loadThreadMessages = async (tId: string) => {
     try {
       const res = await apiFetch(`/api/qa/threads/${tId}`);
-      if (res.ok) {
+      if (res.ok && (activeThreadIdRef.current === tId || !activeThreadIdRef.current)) {
         const data = await res.json();
         setMessages(Array.isArray(data.messages) ? data.messages : []);
         if (data.thread?.madhhab) {
@@ -423,6 +427,7 @@ export default function IslamicQa() {
   }, [hasRunningJobs, activeThreadId]);
 
   const handleStartNewThread = () => {
+    activeThreadIdRef.current = null;
     setActiveThreadId(null);
     setMessages([]);
     setSearchParams({});
@@ -505,6 +510,7 @@ export default function IslamicQa() {
         if (!res.ok) throw new Error(data.error || 'উত্তর তৈরিতে সমস্যা হয়েছে।');
 
         if (data.threadId && !incognito) {
+          activeThreadIdRef.current = data.threadId;
           setActiveThreadId(data.threadId);
           setSearchParams({ thread: data.threadId });
           await loadThreadMessages(data.threadId);
@@ -1515,6 +1521,29 @@ export default function IslamicQa() {
                       <Plus className="w-3 h-3" />
                       নতুন আলাপ শুরু করুন
                     </button>
+                  </div>
+                )}
+                {recorder.error && (
+                  <div className="p-2.5 rounded-xl glass-alert text-xs text-bad-text flex flex-wrap items-center justify-between gap-2">
+                    <span>{recorder.error.message}</span>
+                    {recorder.error.code === 'model' && recorder.hasBrowserSpeechSupport && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          recorder.listenWithBrowserSpeech((text) => {
+                            if (text.trim()) {
+                              setQuestionInput((prev) => (prev ? `${prev} ${text.trim()}` : text.trim()));
+                            }
+                          })
+                        }
+                        className="h-7 text-[11px] gap-1 border-accent/45 text-accent-strong"
+                      >
+                        <Mic className="w-3 h-3" />
+                        {recorder.isBrowserListening ? 'শুনছি…' : 'ব্রাউজার ভয়েসে বলুন'}
+                      </Button>
+                    )}
                   </div>
                 )}
                 <form

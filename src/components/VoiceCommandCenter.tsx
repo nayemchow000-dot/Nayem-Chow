@@ -746,19 +746,39 @@ export default function VoiceCommandCenter() {
                   <AlertTriangle className="w-4 h-4 text-bad shrink-0 mt-0.5" />
                   <span>{localError || recorder.error?.message}</span>
                 </div>
-                {recorder.recordedBlobs.length > 0 && recorder.error && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => recorder.retryTranscription()}
-                    disabled={recorder.isTranscribing}
-                    className="h-7 text-[11px] gap-1 border-bad-line text-bad-text"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    আবার রূপান্তর চেষ্টা করুন (রেকর্ড ছাড়াই)
-                  </Button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {recorder.error?.code === 'model' && recorder.hasBrowserSpeechSupport && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        recorder.listenWithBrowserSpeech((text) => {
+                          setEditableTranscript(text);
+                          runVoiceTextCommand(text);
+                        })
+                      }
+                      disabled={recorder.isTranscribing || processingCommand}
+                      className="h-7 text-[11px] gap-1 border-accent/45 text-accent-strong"
+                    >
+                      <Mic className={`w-3 h-3 ${recorder.isBrowserListening ? 'animate-pulse text-rose-400' : ''}`} />
+                      {recorder.isBrowserListening ? 'শুনছি… (থামাতে চাপুন)' : 'ব্রাউজার ভয়েসে বলুন'}
+                    </Button>
+                  )}
+                  {recorder.recordedBlobs.length > 0 && recorder.error && !recorder.error.serverKeyMissing && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => recorder.retryTranscription()}
+                      disabled={recorder.isTranscribing}
+                      className="h-7 text-[11px] gap-1 border-bad-line text-bad-text"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      আবার রূপান্তর চেষ্টা করুন (রেকর্ড ছাড়াই)
+                    </Button>
+                  )}
+                </div>
               </div>
             )}
 

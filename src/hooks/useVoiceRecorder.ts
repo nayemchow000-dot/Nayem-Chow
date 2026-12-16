@@ -16,6 +16,7 @@ export type VoiceErrorCode =
 export interface VoiceErrorState {
   code: VoiceErrorCode;
   message: string;
+  serverKeyMissing?: boolean;
 }
 
 export interface OfflineVoiceItem {
@@ -81,7 +82,18 @@ function mapVoiceError(err: any): VoiceErrorState {
       message: 'এই মুহূর্তে AI কোটা সীমা পূর্ণ হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন বা নিচে বাংলায় লিখুন।',
     };
   }
-  if (/404|model|api_key|not configured|gemini/i.test(lower)) {
+  if (
+    err?.code === 'API_KEY_MISSING' ||
+    /api_key_missing|gemini_api_key|api key|gemini.*not set|not configured/i.test(lower)
+  ) {
+    return {
+      code: 'model',
+      serverKeyMissing: true,
+      message:
+        'সার্ভারে Gemini ভয়েস কী সেট করা নেই। নিচের "ব্রাউজার ভয়েসে বলুন" বাটন চাপুন অথবা বাংলায় লিখুন।',
+    };
+  }
+  if (/404|model|gemini/i.test(lower)) {
     return {
       code: 'model',
       message: msg || 'AI ট্রান্সক্রিপশন মডেল সাময়িকভাবে অনুপলব্ধ। অডিও সংরক্ষিত আছে, পরে আবার চেষ্টা করুন।',
@@ -177,6 +189,9 @@ export function useVoiceRecorder(options: UseVoiceRecorderOptions) {
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const speechRecRef = useRef<any>(null);
+  const liveTranscriptRef = useRef<string>('');
+  const browserDictationRef = useRef<any>(null);
+  const [isBrowserListening, setIsBrowserListening] = useState(false);
   const isStoppingRef = useRef(false);
   const speechDetectedRef = useRef(false);
   const lastVoiceTsRef = useRef<number>(0);
@@ -202,6 +217,15 @@ export function useVoiceRecorder(options: UseVoiceRecorderOptions) {
         // ignore
       }
       speechRecRef.current = null;
+    }
+    if (browserDictationRef.current) {
+      try {
+        browserDictationRef.current.stop();
+      } catch {
+        // ignore
+      }
+      browserDictationRef.current = null;
+      setIsBrowserListening(false);
     }
     if (audioCtxRef.current) {
       try {
@@ -296,8 +320,29 @@ export function useVoiceRecorder(options: UseVoiceRecorderOptions) {
         });
 
         const data = await res.json().catch(() => ({}));
+        const keyMissing =
+          data?.code === 'API_KEY_MISSING' ||
+          res.status === 503 ||
+          /GEMINI_API_KEY|not configured|api key|not set/i.test(String(data?.error || ''));
+
         if (!res.ok) {
-          throw new Error(data.error || `HTTP ${res.status}`);
+          if (keyMissing && liveTranscriptRef.current.trim().length >= 2) {
+            const fallbackText = liveTranscriptRef.current.trim();
+            optionsRef.current.onTranscribed?.({
+              transcription: fallbackText,
+              modelUsed: 'browser-speech',
+              latencyMs: 0,
+              blobs,
+            });
+            return {
+              transcription: fallbackText,
+              modelUsed: 'browser-speech',
+              latencyMs: 0,
+            };
+          }
+          const err: any = new Error(data.error || `HTTP ${res.status}`);
+          if (keyMissing) err.code = 'API_KEY_MISSING';
+          throw err;
         }
 
         const transcript = String(data.transcription || '').trim();
@@ -314,7 +359,7 @@ export function useVoiceRecorder(options: UseVoiceRecorderOptions) {
         };
       } catch (err: any) {
         const mapped = mapVoiceError(err);
-        if (mapped.code === 'network' || mapped.code === 'timeout') {
+        if ((mapped.code === 'network' || mapped.code === 'timeout') && !mapped.serverKeyMissing) {
           await enqueueOffline(blobs, mimeType, durationSec);
         }
         setError(mapped);
@@ -408,6 +453,7 @@ export function useVoiceRecorder(options: UseVoiceRecorderOptions) {
   const startRecording = useCallback(async () => {
     setError(null);
     setLivePreviewText('');
+    liveTranscriptRef.current = '';
     if (typeof navigator === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setError({
         code: 'unsupported',
@@ -528,6 +574,7 @@ export function useVoiceRecorder(options: UseVoiceRecorderOptions) {
             }
             const combined = (finalAccum + interim).trim();
             if (combined) {
+              liveTranscriptRef.current = combined;
               setLivePreviewText(combined);
               optionsRef.current.onLivePreviewText?.(combined);
             }
@@ -624,9 +671,105 @@ export function useVoiceRecorder(options: UseVoiceRecorderOptions) {
     setOfflineQueue(remaining);
   }, []);
 
+  const hasBrowserSpeechSupport =
+    typeof window !== 'undefined' &&
+    Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+
+  const listenWithBrowserSpeech = useCallback((onTranscript?: (text: string) => void) => {
+    if (typeof window === 'undefined') return false;
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setError({
+        code: 'unsupported',
+        message: 'এই ব্রাউজারে সরাসরি স্পিচ রিকগনিশন সমর্থিত নয়। নিচে বাংলায় লিখুন।',
+      });
+      return false;
+    }
+
+    if (browserDictationRef.current) {
+      try {
+        browserDictationRef.current.stop();
+      } catch {
+        // ignore
+      }
+      browserDictationRef.current = null;
+      setIsBrowserListening(false);
+      return false;
+    }
+
+    setError(null);
+    setLivePreviewText('');
+    liveTranscriptRef.current = '';
+    try {
+      const rec = new SpeechRec();
+      rec.lang = 'bn-BD';
+      rec.continuous = false;
+      rec.interimResults = true;
+      let latest = '';
+      let delivered = false;
+      rec.onresult = (event: any) => {
+        let combined = '';
+        for (let i = 0; i < event.results.length; i++) {
+          combined += event.results[i][0]?.transcript || '';
+        }
+        latest = combined.trim();
+        if (latest) {
+          liveTranscriptRef.current = latest;
+          setLivePreviewText(latest);
+          optionsRef.current.onLivePreviewText?.(latest);
+        }
+        const lastRes = event.results[event.results.length - 1];
+        if (lastRes?.isFinal && latest && !delivered) {
+          delivered = true;
+          setIsBrowserListening(false);
+          browserDictationRef.current = null;
+          if (onTranscript) onTranscript(latest);
+          else {
+            optionsRef.current.onTranscribed?.({
+              transcription: latest,
+              modelUsed: 'browser-speech',
+              latencyMs: 0,
+              blobs: [],
+            });
+          }
+        }
+      };
+      rec.onend = () => {
+        setIsBrowserListening(false);
+        browserDictationRef.current = null;
+        if (latest && !delivered) {
+          delivered = true;
+          if (onTranscript) onTranscript(latest);
+          else {
+            optionsRef.current.onTranscribed?.({
+              transcription: latest,
+              modelUsed: 'browser-speech',
+              latencyMs: 0,
+              blobs: [],
+            });
+          }
+        }
+      };
+      rec.onerror = (ev: any) => {
+        setIsBrowserListening(false);
+        browserDictationRef.current = null;
+        setError(mapVoiceError(new Error(ev?.error || 'ব্রাউজার ভয়েস চালু করা যায়নি')));
+      };
+      rec.start();
+      browserDictationRef.current = rec;
+      setIsBrowserListening(true);
+      return true;
+    } catch (err: any) {
+      setIsBrowserListening(false);
+      setError(mapVoiceError(err));
+      return false;
+    }
+  }, []);
+
   const resetAudio = useCallback(() => {
     setError(null);
     setLivePreviewText('');
+    liveTranscriptRef.current = '';
     setRecordedBlobs([]);
     setRecordingSeconds(0);
     setAudioUrl((prev) => {
@@ -638,6 +781,8 @@ export function useVoiceRecorder(options: UseVoiceRecorderOptions) {
   return {
     isRecording,
     isTranscribing,
+    isBrowserListening,
+    hasBrowserSpeechSupport,
     recordingSeconds,
     maxDurationSec,
     audioLevel,
@@ -652,6 +797,7 @@ export function useVoiceRecorder(options: UseVoiceRecorderOptions) {
     offlineQueue,
     startRecording,
     stopRecording,
+    listenWithBrowserSpeech,
     transcribeUploadedFile,
     retryTranscription,
     retryOfflineItem,

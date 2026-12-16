@@ -11,6 +11,7 @@ import {
   getPrimaryModel,
   buildThinkingConfig,
   markModelUnavailable,
+  markModelCooldown,
   isModelNotFoundError,
   getModelDiagnostics,
   type ModelRole,
@@ -198,16 +199,16 @@ export async function transcribeAudioChunks(
 
   const lang = options?.language || "bn-BD";
   const promptText = [
-    `Transcribe the exact spoken words from this audio in Bengali (বাংলা) script (locale: ${lang}).`,
-    "Preserve English/Arabic/Islamic words or Bangladeshi personal names accurately as spoken in natural Bengali.",
-    `Relevant domain names & Islamic/Dawah terms for spelling accuracy (do NOT output terms that were not spoken): ${combinedVocab.slice(0, 220).join(", ")}.`,
-    "If there is no clear speech or only silence/noise, return an empty string.",
-    "Return ONLY the exact spoken transcription without quotes, labels, or commentary.",
+    `Transcribe ONLY the exact spoken words from this audio in natural Bengali script (locale: ${lang}).`,
+    "Preserve English, Arabic, or Islamic terms as actually spoken.",
+    `Common spelling reference (ONLY use if actually spoken in the audio, NEVER invent): ${combinedVocab.slice(0, 60).join(", ")}.`,
+    "CRITICAL: If the audio contains only silence, background noise, breathing, or unintelligible sound, output an empty string.",
+    "Return ONLY the raw spoken transcript without quotes, prefixes, or commentary.",
   ].join("\n");
 
   const TOTAL_BUDGET_MS = Math.min(20000, Math.max(6000, options?.totalBudgetMs ?? 19000));
   const chain = getModelChain("transcribe");
-  const modelChain = chain.length > 0 ? chain : ["gemini-3.5-transcribe", "gemini-4-hydrogen"];
+  const modelChain = chain.length > 0 ? chain : ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"];
 
   let usedModel = modelChain[0];
 
@@ -230,8 +231,8 @@ export async function transcribeAudioChunks(
       const attemptTimeout = Math.min(remaining - 200, Math.max(4500, Math.floor(remaining / Math.max(1, Math.min(modelsLeft, 2))) + 1500));
 
       try {
-        const client = getAiClient();
-        const thinkingCfg = buildThinkingConfig(model, "low");
+        const client = model.includes("transcribe") ? getAiClient("v1beta") : getAiClient();
+        const thinkingCfg = buildThinkingConfig(model, model.includes("lite") ? "minimal" : "low");
         const response = await withTimeout(
           client.models.generateContent({
             model,
@@ -243,17 +244,12 @@ export async function transcribeAudioChunks(
         );
         usedModel = model;
         const rawText = (response.text ?? "").trim();
-        const text = /^(?:<noise>|\[noise\]|<silence>|\[silence\]|\[inaudible\])$/i.test(rawText)
-          ? ""
-          : rawText;
-        if (text || options?.allowEmptySpeech) {
-          return text || rawText;
-        }
-        // If primary model returned empty string, allow one fast retry on next model if plenty of budget remains
-        if (idx === 0 && modelChain.length > 1 && TOTAL_BUDGET_MS - (Date.now() - startedAt) > 5000) {
-          continue;
-        }
-        return "";
+        const isNoiseOrEmpty =
+          !rawText ||
+          /^(?:<noise>|\[noise\]|<silence>|\[silence\]|\[inaudible\]|""|''|none|n\/a)$/i.test(rawText) ||
+          /^[\s0-9০-৯.,!?।-]+$/.test(rawText);
+        const text = isNoiseOrEmpty ? "" : rawText;
+        return options?.allowEmptySpeech ? text || rawText : text;
       } catch (err: any) {
         lastErr = err;
         if (isModelNotFoundError(err)) {
@@ -973,9 +969,15 @@ export async function chatWithDawahAssistant(params: {
   modelMode?: "standard" | "fast";
   contextSummary?: string;
 }): Promise<string> {
+  if (!resolveGeminiApiKey()) {
+    throw new Error("AI সহায়ক ব্যবহারের জন্য সার্ভারে GEMINI_API_KEY কনফিগার করা নেই।");
+  }
+
   await discoverModels().catch(() => {});
   const ai = getAiClient();
-  const model = params.modelMode === "fast" ? getPrimaryModel("fast") : getPrimaryModel("smart");
+  const role: ModelRole = params.modelMode === "fast" ? "fast" : "smart";
+  const chain = getModelChain(role);
+  const candidates = (chain.length > 0 ? chain : ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]).slice(0, 4);
 
   const systemInstruction =
     params.userRole === "admin" || params.userRole === "responsible"
@@ -990,7 +992,8 @@ ${params.contextSummary ? `\nপ্রসঙ্গিক সারসংক্�
 বর্তমান ব্যবহারকারী একজন সদস্য (${params.userName})।
 আপনার দায়িত্ব:
 - সদস্য ভাইকে ৫ ওয়াক্ত সালাহ, ফজর, কুরআন তিলাওয়াত, দ্বীনি ইলম, ও দাওয়াহ কার্যক্রমে ধীরে ধীরে এগিয়ে যেতে উৎসাহিত করা।
-- সর্বদা নম্র, সম্মানজনক ও ইতিবাচক ভাষায় কথা বলা; কখনো কঠোর সমালোচনা বা বিচারমূলক কথা না বলা।`;
+- সর্বদা নম্র, সম্মানজনক ও ইতিবাচক ভাষায় কথা বলা; কখনো কঠোর সমালোচনা বা বিচারমূলক কথা না বলা।
+- ব্যবহারকারী যে নির্দিষ্ট প্রশ্ন করেছেন, সরাসরি সেই প্রশ্নের প্রাসঙ্গিক ও স্পষ্ট বাংলা উত্তর দিন।`;
 
   const formattedHistory = params.history
     .filter((h) => h.text && h.text.trim())
@@ -1001,27 +1004,40 @@ ${params.contextSummary ? `\nপ্রসঙ্গিক সারসংক্�
     }));
 
   const runChat = async (selectedModel: string) => {
+    const thinkingCfg = buildThinkingConfig(selectedModel, params.modelMode === "fast" ? "minimal" : "low");
     const chat = ai.chats.create({
       model: selectedModel,
       history: formattedHistory,
       config: {
         systemInstruction,
+        ...(thinkingCfg || {}),
       },
     });
-    const response = await chat.sendMessage({ message: params.message });
+    const response = await withTimeout(
+      chat.sendMessage({ message: params.message }),
+      14000,
+      "দাওয়াহ সহায়ক"
+    );
     return (response.text ?? "দুঃখিত, এই মুহূর্তে উত্তর তৈরি করা সম্ভব হয়নি। অনুগ্রহ করে আবার চেষ্টা করুন।").trim();
   };
 
-  try {
-    return await runChat(model);
-  } catch (err: any) {
-    if (isModelNotFoundError(err)) markModelUnavailable(model, "chat 404");
-    const fallbackModel = getPrimaryModel("smart");
-    if (fallbackModel !== model) {
-      return await runChat(fallbackModel);
+  let lastErr: any = null;
+  for (const selectedModel of candidates) {
+    try {
+      return await runChat(selectedModel);
+    } catch (err: any) {
+      lastErr = err;
+      if (isModelNotFoundError(err)) {
+        markModelUnavailable(selectedModel, "chat 404");
+      } else {
+        markModelCooldown(selectedModel, err?.message);
+      }
+      if (/API_KEY_INVALID|PERMISSION_DENIED|403/i.test(String(err?.message || ""))) {
+        throw err;
+      }
     }
-    throw err;
   }
+  throw lastErr || new Error("AI সহায়ক উত্তর দিতে ব্যর্থ হয়েছে।");
 }
 
 const careRefinementSchema = z.object({

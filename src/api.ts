@@ -8,7 +8,7 @@ import { hashPassword, verifyPassword, generateToken, parseToken, TokenPayload }
 import { STAGES, UserRole } from './types';
 import { syncMemberAccounts } from './lib/syncAccounts';
 import { transcribeBengaliAudio, transcribeAudioChunks, runAiHealthCheck, analyzeVoiceNoteForMember, generateGapAnalysisAndGuidance, chatWithDawahAssistant } from './lib/ai';
-import { discoverModels } from './lib/models';
+import { discoverModels, resolveGeminiApiKey } from './lib/models';
 import { processVoiceCommand, confirmVoiceCommand, undoVoiceCommand } from './lib/voiceCommandEngine';
 import {
   resolveAuthUser,
@@ -1761,6 +1761,13 @@ apiRouter.post(
         }
       }
 
+      if (!resolveGeminiApiKey()) {
+        return res.status(503).json({
+          code: 'API_KEY_MISSING',
+          error: 'ভয়েস থেকে টেক্সট রূপান্তরের জন্য সার্ভারে GEMINI_API_KEY কনফিগার করা নেই। Settings > Secrets প্যানেল যাচাই করুন।',
+        });
+      }
+
       const result = await transcribeAudioChunks(chunks, {
         language: req.body?.language ? String(req.body.language) : 'bn-BD',
         extraVocabulary: extraVocab,
@@ -1768,7 +1775,11 @@ apiRouter.post(
       res.json(result);
     } catch (err: any) {
       console.error('[AI Transcribe Error]', err);
-      res.status(500).json({ error: err.message || 'ভয়েস ট্রান্সক্রিপশনে সমস্যা হয়েছে।' });
+      const isMissingKey = /GEMINI_API_KEY|API_KEY_INVALID|not configured/i.test(String(err?.message || ''));
+      res.status(isMissingKey ? 503 : 500).json({
+        ...(isMissingKey ? { code: 'API_KEY_MISSING' } : {}),
+        error: err.message || 'ভয়েস ট্রান্সক্রিপশনে সমস্যা হয়েছে।',
+      });
     }
   }
 );
@@ -2402,7 +2413,11 @@ apiRouter.post(
       });
     } catch (err: any) {
       console.error('[Voice Command Error]', err);
-      res.status(500).json({ error: err.message || 'ভয়েস কমান্ড প্রক্রিয়াকরণে সমস্যা হয়েছে।' });
+      const isMissingKey = /GEMINI_API_KEY|API_KEY_INVALID|not configured/i.test(String(err?.message || ''));
+      res.status(isMissingKey ? 503 : 500).json({
+        ...(isMissingKey ? { code: 'API_KEY_MISSING' } : {}),
+        error: err.message || 'ভয়েস কমান্ড প্রক্রিয়াকরণে সমস্যা হয়েছে।',
+      });
     }
   }
 );

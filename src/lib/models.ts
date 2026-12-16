@@ -24,13 +24,25 @@ let _aiBetaClient: GoogleGenAI | null = null;
 let _cachedKey = "";
 
 export function resolveGeminiApiKey(): string {
-  return (
-    process.env.GEMINI_API_KEY ||
-    process.env.GOOGLE_API_KEY ||
-    process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
-    process.env.API_KEY ||
-    ""
-  ).trim();
+  const candidates = [
+    process.env.GEMINI_API_KEY,
+    process.env.GOOGLE_API_KEY,
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY,
+    process.env.API_KEY,
+  ];
+  for (const raw of candidates) {
+    const cleaned = String(raw || "")
+      .trim()
+      .replace(/^["']+|["']+$/g, "")
+      .trim();
+    if (
+      cleaned &&
+      !/^(MY_GEMINI_API_KEY|YOUR_API_KEY|REPLACE_ME|undefined|null)$/i.test(cleaned)
+    ) {
+      return cleaned;
+    }
+  }
+  return "";
 }
 
 export function getAiClient(apiVersion?: "v1beta"): GoogleGenAI {
@@ -79,16 +91,16 @@ function getEnvOverride(role: ModelRole): string | null {
 
 const DEFAULT_CANDIDATES: Record<ModelRole, string[]> = {
   transcribe: [
-    "gemini-3.5-transcribe",
-    "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-transcribe",
     "gemini-4-hydrogen",
   ],
   transcribe_live: [
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash-lite",
     "gemini-3.5-transcribe-live",
     "gemini-3.5-transcribe",
-    "gemini-3.5-flash-lite",
-    "gemini-3.1-flash-lite",
   ],
   smart: [
     "gemini-3.1-flash-lite",

@@ -603,7 +603,24 @@ function isExplicitDeleteCommand(text: string): boolean {
   );
 }
 
-function deterministicIntentFallback(text: string): {
+function isIslamicOrGeneralQuestion(raw: string): boolean {
+  const hasQuestionMark = /[?？]$/.test(raw.trim());
+  const hasInterrogative =
+    /(?:কী|কিভাবে|কীভাবে|কেমনে|কেন|কখন|কোথায়|কোথায়|কত|কয়|কয়টি|কারা|কাদের|কিনা|হয়\s*কি|হয়\s*কি|যায়\s*কি|যায়\s*কি|হবে\s*কি|পারব|পারবে|পারি|পারো|করা\s*উচিত|করব\s*কি|উচিত\s*কি|হুকুম|মাসআলা|মাসায়েল|বিধান|ফজিলত|গুরুত্ব|সওয়াব|শাস্তি|গুনাহ|জায়েজ|জায়েজ|নাজায়েজ|হারাম|হালাল|মাকরুহ|সুন্নত|ফরজ|ওয়াজিব|নফল|কাজা|কাফফারা|দলিল|ভঙ্গ|ভাঙবে|ভাঙ্গে|ভাঙে|পদ্ধতি|নিয়ম|নিয়ম|নিসাব)/i.test(
+      raw
+    );
+  const isExplicitNavOrTrackerAction =
+    /(?:পেজ|পাতা|তালিকা|প্রোফাইল|ড্যাশবোর্ড|সেটিংস|থিম).*(?:যাও|খোলো|দেখাও)|(?:রিপোর্ট|ট্র্যাক).*(?:জমা|সাবমিট|দাও)|(?:জমা\s*দাও|সাবমিট\s*করো|মনে\s*করাও|যোগ\s*করো|নোট\s*(?:লেখ|লিখ|রাখ))|আজ\s*কার\s*(?:খোঁজ|আমল\s*রেকর্ড\s*বাকি)|ট্যুর\s*(?:শুরু|বাদ|বন্ধ|পরের|আগের)|কী\s*কী\s*বলতে|কি\s*কি\s*বলতে/i.test(
+      raw
+    );
+  if (isExplicitNavOrTrackerAction) return false;
+  return hasQuestionMark || hasInterrogative;
+}
+
+function deterministicIntentFallback(
+  text: string,
+  userRole?: string
+): {
   intent: string;
   args: Record<string, any>;
   confidence: number;
@@ -799,6 +816,12 @@ function deterministicIntentFallback(text: string): {
     }
   }
 
+  // Detect Islamic / general Q&A questions BEFORE personal Amal logging or member search
+  if (isIslamicOrGeneralQuestion(raw)) {
+    const cleanQ = raw.replace(/^(?:মাসআলা|প্রশ্ন)\s*[:ঃ]\s*/i, "").trim() || raw;
+    return { intent: "islamic_qa_ask", args: { question: cleanQ, madhhab: "hanafi" }, confidence: 0.91 };
+  }
+
   // Personal track logging cues (ফজর/তিলাওয়াত/যিকর/হাদিস/তাহাজ্জুদ/মুহাজারা/দাওয়াহ)
   if (/ফজর|তিলাওয়াত|কুরআন|যিকর|জিকির|তাহাজ্জুদ|হাদিস|পাঠচক্র|মুহাজারা|জামাত|আমল/i.test(raw) && !/প্রোফাইল|সদস্য.*(করো|নাও)|যোগ করো/.test(raw)) {
     return {
@@ -885,9 +908,16 @@ function deterministicIntentFallback(text: string): {
     };
   }
 
-  // Fallback: search member if short phrase, else ambiguous low confidence
+  // Fallback: avoid triggering member directory lookup for member role or Islamic topics
+  const hasIslamicTopicCue =
+    /নামাজ|সালাত|রোজা|সিয়াম|যাকাত|জাকাত|হজ|উমরাহ|ওযু|অজু|গোসল|তায়াম্মুম|মসজিদ|দাওয়াহ|দাওয়াতি|কুরআন|হাদিস|সুন্নত|ফরজ|তাহাজ্জুদ|বিতর|তারাবীহ|কবর|জানাজা|দোয়া|দোআ|যিকর|জিকির|ইসলাম|মুসলিম|গুনাহ|সওয়াব|হালাল|হারাম|জায়েজ|জুমুআ|ইতিকাফ|কুরবানি|আকিকা|বিয়ে|তালাক|সুদ/i.test(
+      raw
+    );
+  if (hasIslamicTopicCue) {
+    return { intent: "islamic_qa_ask", args: { question: raw, madhhab: "hanafi" }, confidence: 0.82 };
+  }
   const wordCount = norm.split(" ").filter(Boolean).length;
-  if (wordCount <= 4) {
+  if (wordCount <= 4 && userRole !== "member") {
     return { intent: "search_or_open_member", args: { query: raw, openProfile: true }, confidence: 0.68 };
   }
   return { intent: "help_commands", args: {}, confidence: 0.4 };
@@ -907,7 +937,7 @@ async function parseIntentWithGemini(
   }
 
   if (!resolveGeminiApiKey()) {
-    return { ...deterministicIntentFallback(transcript), usedFallback: true };
+    return { ...deterministicIntentFallback(transcript, user.role), usedFallback: true };
   }
 
   await discoverModels().catch(() => {});
@@ -920,23 +950,24 @@ async function parseIntentWithGemini(
 Current user role: "${user.role}".
 Given the user's Bengali voice transcript (which may have ASR noise, typos, or colloquial phrasing):
 - ALWAYS pick the single most accurate function tool from the declared tools.
+- Islamic Q&A vs Personal Amal Log (CRITICAL):
+  * ANY question or curiosity about Islam, Salah, Tahajjud, Fajr, Fasting, Zakat, Quran, Hadith, Halal/Haram, Dawah ethics, rulings, importance, or "কি/কী/কিভাবে/কেন/কত/হুকুম/গুরুত্ব/ফজিলত/জায়েজ?" (even WITHOUT "মাসআলা:" prefix!) => ALWAYS call "islamic_qa_ask".
+  * ONLY declarative first-person statements saying the user completed an Amal today/yesterday (e.g. "আজ আমি ফজর জামাতে পড়েছি", "তিলাওয়াত করেছি") => "my_track_log_items".
 - Navigation vs Member Search:
   * "আমার দাওয়াহ ট্র্যাক খোলো" / "ট্র্যাক পেজ দেখাও" => navigate_page(target="my_track") (NEVER search_or_open_member).
   * "কেয়ার রাডার দেখাও" / "আজ কার খোঁজ নেব?" => care_radar_query.
-  * "[Name] খুঁজো" / "[Name] এর প্রোফাইল খুলে দাও" => search_or_open_member(query="[Full Name/Code]"). Keep full identifying tokens (numbers/area/last name) in query!
+  * "[Name] খুঁজো" / "[Name] এর প্রোফাইল খুলে দাও" => search_or_open_member(query="[Full Name/Code]"). Keep full identifying tokens (numbers/area/last name) in query! For role "member", do NOT call search_or_open_member.
 - Third-person member Salah/Activity vs First-person Personal Track:
   * "[Member Name] আজ ফজর জামাতে পড়েছে" / "[Name] মসজিদে এসেছে" => log_salah_or_activity(memberQuery="[Member Name]", ...).
-  * "আজ আমি ফজর জামাতে পড়েছি" / "তিলাওয়াত করেছি ও তাহাজ্জুদ পড়েছি" (no other brother named) => my_track_log_items.
 - NEVER invent member names or dates not implied by the text.
-- If the user asks an Islamic jurisprudence, Quran, Hadith, Halal/Haram, Prayer/Fasting/Zakat, or Dawah methodology question (especially starting with "মাসআলা:"), ALWAYS call "islamic_qa_ask".
 - If the user asks to delete/remove/erase any record/member/account, ALWAYS call "refuse_delete".`;
 
   for (const model of candidateModels) {
     try {
       const ai = getAiClient();
-      const thinkingCfg = buildThinkingConfig(model, "low");
+      const thinkingCfg = buildThinkingConfig(model, model.includes("lite") ? "minimal" : "low");
       const timeoutPromise = new Promise<never>((_, rej) =>
-        setTimeout(() => rej(new Error("Voice intent timeout")), 5500)
+        setTimeout(() => rej(new Error("Voice intent timeout")), 7500)
       );
 
       const response = await Promise.race([
@@ -981,7 +1012,7 @@ Given the user's Bengali voice transcript (which may have ASR noise, typos, or c
     }
   }
 
-  return { ...deterministicIntentFallback(transcript), usedFallback: true };
+  return { ...deterministicIntentFallback(transcript, user.role), usedFallback: true };
 }
 
 // ==========================================
