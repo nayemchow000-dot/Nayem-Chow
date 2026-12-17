@@ -611,24 +611,26 @@ export const ensureAiTables = async () => {
     console.error('[DB Sync Logo Warning]', (err as any)?.message || err);
   }
 
-  // Idempotent seed for Islamic Knowledge Base & Trusted Domains if empty
+  // Idempotent seed & incremental sync for Islamic Knowledge Base & Trusted Domains
   try {
-    const domainCntRes = await pool.query(`SELECT COUNT(*)::int AS cnt FROM trusted_domains`);
-    if ((domainCntRes.rows[0]?.cnt ?? 0) === 0) {
-      for (const d of SEED_TRUSTED_DOMAINS) {
-        await pool.query(
-          `INSERT INTO trusted_domains (domain, label_bn, madhhab, trust_tier, notes, is_active)
-           VALUES ($1, $2, $3, $4, $5, true)
-           ON CONFLICT (domain) DO NOTHING`,
-          [d.domain, d.labelBn, d.madhhab, d.trustTier, d.notes]
-        );
-      }
+    for (const d of SEED_TRUSTED_DOMAINS) {
+      await pool.query(
+        `INSERT INTO trusted_domains (domain, label_bn, madhhab, trust_tier, notes, is_active)
+         VALUES ($1, $2, $3, $4, $5, true)
+         ON CONFLICT (domain) DO NOTHING`,
+        [d.domain, d.labelBn, d.madhhab, d.trustTier, d.notes]
+      );
     }
 
-    const srcCntRes = await pool.query(`SELECT COUNT(*)::int AS cnt FROM islamic_sources`);
-    if ((srcCntRes.rows[0]?.cnt ?? 0) === 0) {
-      const slugToId = new Map<string, string>();
-      for (const s of SEED_ISLAMIC_SOURCES) {
+    const existingSrcRes = await pool.query(`SELECT id, url, title FROM islamic_sources`);
+    const slugToId = new Map<string, string>();
+    for (const s of SEED_ISLAMIC_SOURCES) {
+      const matched = existingSrcRes.rows.find(
+        (r: any) => (r.title && r.title === s.title) || (r.url && r.url === s.url)
+      );
+      if (matched?.id) {
+        slugToId.set(s.slug, matched.id);
+      } else {
         const res = await pool.query(
           `INSERT INTO islamic_sources (title, title_bn, type, author, madhhab, language, license, url, trust_tier, is_active)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true)
@@ -639,27 +641,32 @@ export const ensureAiTables = async () => {
           slugToId.set(s.slug, res.rows[0].id);
         }
       }
-      for (const p of SEED_ISLAMIC_PASSAGES) {
-        const sourceId = slugToId.get(p.sourceSlug);
-        if (!sourceId) continue;
-        await pool.query(
-          `INSERT INTO islamic_passages (source_id, ref, book, number, grade, narrator, arabic_text, bangla_text, topic_tags, keywords, source_url)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)`,
-          [
-            sourceId,
-            p.ref,
-            p.book || null,
-            p.number || null,
-            p.grade || null,
-            p.narrator || null,
-            p.arabicText || null,
-            p.banglaText,
-            JSON.stringify(p.topicTags || []),
-            p.keywords || null,
-            p.sourceUrl || null,
-          ]
-        );
-      }
+    }
+
+    const existingRefRes = await pool.query(`SELECT ref FROM islamic_passages`);
+    const existingRefs = new Set<string>(existingRefRes.rows.map((r: any) => String(r.ref || '').trim()));
+
+    for (const p of SEED_ISLAMIC_PASSAGES) {
+      const sourceId = slugToId.get(p.sourceSlug);
+      if (!sourceId || existingRefs.has(p.ref.trim())) continue;
+      await pool.query(
+        `INSERT INTO islamic_passages (source_id, ref, book, number, grade, narrator, arabic_text, bangla_text, topic_tags, keywords, source_url)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)`,
+        [
+          sourceId,
+          p.ref,
+          p.book || null,
+          p.number || null,
+          p.grade || null,
+          p.narrator || null,
+          p.arabicText || null,
+          p.banglaText,
+          JSON.stringify(p.topicTags || []),
+          p.keywords || null,
+          p.sourceUrl || null,
+        ]
+      );
+      existingRefs.add(p.ref.trim());
     }
   } catch (err) {
     console.error('[DB Seed Islamic KB Warning]', (err as any)?.message || err);

@@ -929,19 +929,29 @@ export default function VoiceCommandCenter() {
                         <ArrowUpRight className="w-3 h-3" />
                       </button>
                     </div>
-                    {Array.isArray(commandResult.data.qaAnswer.evidence) &&
-                      commandResult.data.qaAnswer.evidence.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {commandResult.data.qaAnswer.evidence.slice(0, 3).map((ev: any, idx: number) => (
-                            <span
-                              key={idx}
-                              className="text-[10px] px-2 py-0.5 rounded-md bg-surface-2 text-muted border border-line-1"
-                            >
-                              {ev.ref}
-                            </span>
-                          ))}
-                        </div>
-                      )}
+                    {((Array.isArray(commandResult.data.qaAnswer.evidence) &&
+                      commandResult.data.qaAnswer.evidence.length > 0) ||
+                      (Array.isArray(commandResult.data.qaAnswer.citedSources) &&
+                        commandResult.data.qaAnswer.citedSources.length > 0)) && (
+                      <div className="flex flex-wrap gap-1">
+                        {(commandResult.data.qaAnswer.evidence || []).slice(0, 2).map((ev: any, idx: number) => (
+                          <span
+                            key={`ev-${idx}`}
+                            className="text-[10px] px-2 py-0.5 rounded-md bg-surface-2 text-muted border border-line-1"
+                          >
+                            {ev.ref}
+                          </span>
+                        ))}
+                        {(commandResult.data.qaAnswer.citedSources || []).slice(0, 3).map((cs: any, idx: number) => (
+                          <span
+                            key={`cs-${idx}`}
+                            className="text-[10px] px-2 py-0.5 rounded-md bg-surface-2 text-muted border border-line-1"
+                          >
+                            {cs.title}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 

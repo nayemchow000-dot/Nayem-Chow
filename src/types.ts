@@ -631,6 +631,14 @@ export interface QaWebSourceItem {
   snippet?: string | null;
 }
 
+export interface QaCitedSourceItem {
+  sourceType: 'quran' | 'hadith' | 'fiqh' | 'tafsir' | 'seerah' | 'dawah' | 'web' | 'kb';
+  title: string;
+  reference: string;
+  detail: string;
+  originLabel: string;
+}
+
 export interface QaAnswerPayload {
   question: string;
   classification: string;
@@ -639,6 +647,7 @@ export interface QaAnswerPayload {
   shortAnswer: string;
   detailedAnswer?: string | null;
   evidence: QaEvidenceItem[];
+  citedSources?: QaCitedSourceItem[];
   scholarsViews: QaScholarViewItem[];
   webSources?: QaWebSourceItem[];
   cautions: string[];

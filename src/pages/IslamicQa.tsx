@@ -763,8 +763,11 @@ export default function IslamicQa() {
   };
 
   const handleCopyAnswer = (msgId: string, payload: QaAnswerPayload) => {
-    const refs = payload.evidence.map((e) => `• ${e.ref}`).join('\n');
-    const txt = `প্রশ্ন: ${payload.question}\n\nসংক্ষিপ্ত উত্তর:\n${payload.shortAnswer}${refs ? `\n\nদলিল:\n${refs}` : ''}\n\n(${payload.disclaimer})`;
+    const dbRefs = payload.evidence.map((e) => `• ${e.ref}`);
+    const citedRefs = (payload.citedSources || []).map((c) => `• [${c.originLabel}] ${c.title} (${c.reference})`);
+    const webRefs = (payload.webSources || []).map((w) => `• ${w.title} (${w.domain})`);
+    const allRefs = [...dbRefs, ...citedRefs, ...webRefs].join('\n');
+    const txt = `প্রশ্ন: ${payload.question}\n\nসংক্ষিপ্ত উত্তর:\n${payload.shortAnswer}${allRefs ? `\n\nকোথা থেকে উত্তর এসেছে (দলিল ও তথ্যসূত্র):\n${allRefs}` : ''}\n\n(${payload.disclaimer})`;
     navigator.clipboard?.writeText(txt);
     setCopiedId(msgId);
     setTimeout(() => setCopiedId(null), 1800);
@@ -1284,88 +1287,135 @@ export default function IslamicQa() {
                         )}
                       </div>
 
-                      {/* 2. Evidence (Strictly Hydrated from DB!) */}
-                      {payload.evidence && payload.evidence.length > 0 && (
-                        <div className="space-y-2.5 pt-2 border-t border-line-1">
+                      {/* 2. Evidence & Source Origins ("কোথা থেকে উত্তর এসেছে") */}
+                      {((payload.evidence && payload.evidence.length > 0) ||
+                        (payload.citedSources && payload.citedSources.length > 0) ||
+                        (payload.webSources && payload.webSources.length > 0)) && (
+                        <div className="space-y-3 pt-2 border-t border-line-1">
                           <div className="text-xs font-semibold text-accent-strong uppercase tracking-wider">
-                            ২. দলিল ({toBanglaDigits(payload.evidence.length)}টি যাচাইকৃত সূত্র)
+                            ২. দলিল ও তথ্যসূত্র — কোথা থেকে উত্তর এসেছে (
+                            {toBanglaDigits(
+                              (payload.evidence?.length || 0) +
+                                (payload.citedSources?.length || 0) +
+                                (payload.webSources?.length || 0)
+                            )}
+                            টি সূত্র)
                           </div>
-                          <div className="space-y-2.5">
-                            {payload.evidence.map((ev, idx) => (
-                              <div
-                                key={`${ev.passageId}-${idx}`}
-                                className="p-3.5 rounded-2xl glass-2 border border-line-1 space-y-2"
-                              >
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <Badge variant="outline" className="text-[11px] font-semibold">
-                                      {ev.ref}
-                                    </Badge>
-                                    {ev.grade && (
-                                      <Badge variant="success" className="text-[10px]">
-                                        {ev.grade}
+
+                          {/* Local DB Verified Passages */}
+                          {payload.evidence && payload.evidence.length > 0 && (
+                            <div className="space-y-2.5">
+                              {payload.evidence.map((ev, idx) => (
+                                <div
+                                  key={`${ev.passageId}-${idx}`}
+                                  className="p-3.5 rounded-2xl glass-2 border border-line-1 space-y-2"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <Badge variant="outline" className="text-[11px] font-semibold">
+                                        {ev.ref}
                                       </Badge>
-                                    )}
-                                    {ev.narrator && (
-                                      <span className="text-[11px] text-muted">
-                                        বর্ণনাকারী: {ev.narrator}
-                                      </span>
+                                      <Badge variant="secondary" className="text-[10px]">
+                                        পোর্টাল জ্ঞানভান্ডার
+                                      </Badge>
+                                      {ev.grade && (
+                                        <Badge variant="success" className="text-[10px]">
+                                          {ev.grade}
+                                        </Badge>
+                                      )}
+                                      {ev.narrator && (
+                                        <span className="text-[11px] text-muted">
+                                          বর্ণনাকারী: {ev.narrator}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {ev.sourceUrl && (
+                                      <a
+                                        href={ev.sourceUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 text-[11px] text-accent-strong hover:underline"
+                                      >
+                                        সূত্র লিংক <ExternalLink className="w-3 h-3" />
+                                      </a>
                                     )}
                                   </div>
-                                  {ev.sourceUrl && (
-                                    <a
-                                      href={ev.sourceUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1 text-[11px] text-accent-strong hover:underline"
+
+                                  {ev.arabicText && (
+                                    <div
+                                      dir="rtl"
+                                      lang="ar"
+                                      className="p-2.5 rounded-xl bg-surface-1/70 text-right font-serif text-base sm:text-lg leading-loose text-text"
                                     >
-                                      সূত্র লিংক <ExternalLink className="w-3 h-3" />
-                                    </a>
+                                      {ev.arabicText}
+                                    </div>
                                   )}
+
+                                  <p className="text-xs sm:text-sm text-text/90 leading-relaxed">
+                                    {ev.banglaText}
+                                  </p>
                                 </div>
+                              ))}
+                            </div>
+                          )}
 
-                                {ev.arabicText && (
-                                  <div
-                                    dir="rtl"
-                                    lang="ar"
-                                    className="p-2.5 rounded-xl bg-surface-1/70 text-right font-serif text-base sm:text-lg leading-loose text-text"
-                                  >
-                                    {ev.arabicText}
-                                  </div>
-                                )}
-
-                                <p className="text-xs sm:text-sm text-text/90 leading-relaxed">
-                                  {ev.banglaText}
-                                </p>
+                          {/* Structured Quran / Hadith / Fiqh / Scholarly Sources Cited */}
+                          {payload.citedSources && payload.citedSources.length > 0 && (
+                            <div className="space-y-2">
+                              <div className="text-[11px] font-semibold text-muted uppercase tracking-wider">
+                                কুরআন, হাদিস ও প্রামাণ্য কিতাবের উৎস
                               </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                {payload.citedSources.map((cs, idx) => (
+                                  <div
+                                    key={`${cs.title}-${idx}`}
+                                    className="p-3 rounded-xl glass-2 border border-line-1 space-y-1.5"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                      <Badge variant="outline" className="text-[10px] font-semibold text-accent-strong border-accent/35">
+                                        {cs.originLabel}
+                                      </Badge>
+                                      <span className="text-[10px] text-muted truncate max-w-[180px]">
+                                        {cs.reference}
+                                      </span>
+                                    </div>
+                                    <div className="text-xs font-semibold text-text">
+                                      {cs.title}
+                                    </div>
+                                    <p className="text-xs text-muted leading-relaxed">
+                                      {cs.detail}
+                                    </p>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
 
-                      {/* Trusted Web Sources (Tier 3) */}
-                      {payload.webSources && payload.webSources.length > 0 && (
-                        <div className="space-y-2 pt-2 border-t border-line-1">
-                          <div className="text-[11px] font-semibold text-muted uppercase tracking-wider">
-                            অনুমোদিত ইসলামি ওয়েব সূত্র (Tier ৩)
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            {payload.webSources.map((ws, i) => (
-                              <a
-                                key={`${ws.url}-${i}`}
-                                href={ws.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="p-2.5 rounded-xl glass-2 border border-line-1 hover:border-accent/40 transition-colors block"
-                              >
-                                <div className="text-xs font-medium text-accent-strong flex items-center justify-between gap-2">
-                                  <span className="truncate">{ws.title}</span>
-                                  <ExternalLink className="w-3 h-3 shrink-0" />
-                                </div>
-                                <div className="text-[10px] text-muted mt-0.5">{ws.domain}</div>
-                              </a>
-                            ))}
-                          </div>
+                          {/* Trusted Web Grounding Sources */}
+                          {payload.webSources && payload.webSources.length > 0 && (
+                            <div className="space-y-2">
+                              <div className="text-[11px] font-semibold text-muted uppercase tracking-wider">
+                                অনুমোদিত ইসলামি ওয়েব সূত্র (ইন্টারনেট গ্রাউন্ডিং)
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                {payload.webSources.map((ws, i) => (
+                                  <a
+                                    key={`${ws.url}-${i}`}
+                                    href={ws.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="p-2.5 rounded-xl glass-2 border border-line-1 hover:border-accent/40 transition-colors block"
+                                  >
+                                    <div className="text-xs font-medium text-accent-strong flex items-center justify-between gap-2">
+                                      <span className="truncate">{ws.title}</span>
+                                      <ExternalLink className="w-3 h-3 shrink-0" />
+                                    </div>
+                                    <div className="text-[10px] text-muted mt-0.5">{ws.domain}</div>
+                                  </a>
+                                ))}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )}
 
