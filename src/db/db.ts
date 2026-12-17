@@ -5,6 +5,7 @@ import {
   SEED_ISLAMIC_SOURCES,
   SEED_ISLAMIC_PASSAGES,
   SEED_TRUSTED_DOMAINS,
+  SEED_VERIFIED_ANSWERS,
 } from './islamicSeedData';
 
 declare global {
@@ -643,15 +644,19 @@ export const ensureAiTables = async () => {
       }
     }
 
-    const existingRefRes = await pool.query(`SELECT ref FROM islamic_passages`);
+    const existingRefRes = await pool.query(`SELECT id, ref FROM islamic_passages`);
     const existingRefs = new Set<string>(existingRefRes.rows.map((r: any) => String(r.ref || '').trim()));
+    const refToPassageId = new Map<string, string>(
+      existingRefRes.rows.map((r: any) => [String(r.ref || '').trim(), String(r.id)])
+    );
 
     for (const p of SEED_ISLAMIC_PASSAGES) {
       const sourceId = slugToId.get(p.sourceSlug);
       if (!sourceId || existingRefs.has(p.ref.trim())) continue;
-      await pool.query(
+      const insPas = await pool.query(
         `INSERT INTO islamic_passages (source_id, ref, book, number, grade, narrator, arabic_text, bangla_text, topic_tags, keywords, source_url)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)
+         RETURNING id`,
         [
           sourceId,
           p.ref,
@@ -667,6 +672,37 @@ export const ensureAiTables = async () => {
         ]
       );
       existingRefs.add(p.ref.trim());
+      if (insPas.rows[0]?.id) {
+        refToPassageId.set(p.ref.trim(), String(insPas.rows[0].id));
+      }
+    }
+
+    const existingFaqRes = await pool.query(`SELECT question_norm FROM verified_answers`);
+    const existingFaqNorms = new Set<string>(
+      existingFaqRes.rows.map((r: any) => String(r.question_norm || '').trim())
+    );
+    for (const faq of SEED_VERIFIED_ANSWERS) {
+      const qKey = faq.questionNorm.trim();
+      if (!qKey || existingFaqNorms.has(qKey)) continue;
+      const evidenceIds = (faq.evidenceRefs || [])
+        .map((r) => refToPassageId.get(r.trim()))
+        .filter((id): id is string => Boolean(id));
+      await pool.query(
+        `INSERT INTO verified_answers (question_norm, question_display, madhhab, topic, short_answer, detailed_answer, evidence_passage_ids, scholars_views, cautions, is_active)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, true)`,
+        [
+          qKey,
+          faq.questionDisplay,
+          faq.madhhab,
+          faq.topic,
+          faq.shortAnswer,
+          faq.detailedAnswer,
+          JSON.stringify(evidenceIds),
+          JSON.stringify(faq.scholarsViews || []),
+          JSON.stringify(faq.cautions || []),
+        ]
+      );
+      existingFaqNorms.add(qKey);
     }
   } catch (err) {
     console.error('[DB Seed Islamic KB Warning]', (err as any)?.message || err);

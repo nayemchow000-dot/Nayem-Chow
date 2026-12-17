@@ -634,6 +634,162 @@ Provide a concise factual summary citing exact Surah:Ayah or Hadith book/number 
   return { webSources: [], snippetsText: '', usedWebSearch: false };
 }
 
+const ISLAMIC_CONTENT_VERIFY_RE =
+  /ইসলাম|কুরআন|কোরআন|হাদিস|নামাজ|সালাত|রোজা|সিয়াম|যাকাত|হজ|ওযু|আল্লাহ|নবী|রাসুল|মুহাম্মদ|সাহাব|ফিকহ|শরীয়ত|মাযহাব|হানাফি|ইমান|ঈমান|তওবা|দোয়া|জান্নাত|তাফসির|দাওয়াহ|মুসলিম|ইবাদত|সদকা|মসজিদ|ফজর|তাহাজ্জুদ|আকীদা|তাওহীদ|সুন্নত|ফরজ/i;
+
+async function tryPublicIslamicWebFallback(
+  question: string,
+  keywords: string[]
+): Promise<{
+  summaryText: string;
+  webSources: QaWebSourceItem[];
+  citedSources: Array<{
+    sourceType: 'quran' | 'hadith' | 'fiqh' | 'tafsir' | 'seerah' | 'dawah' | 'web' | 'kb';
+    title: string;
+    reference: string;
+    detail: string;
+    originLabel: string;
+  }>;
+}> {
+  const webSources: QaWebSourceItem[] = [];
+  const citedSources: Array<{
+    sourceType: 'quran' | 'hadith' | 'fiqh' | 'tafsir' | 'seerah' | 'dawah' | 'web' | 'kb';
+    title: string;
+    reference: string;
+    detail: string;
+    originLabel: string;
+  }> = [];
+  const summaryParts: string[] = [];
+
+  try {
+    // 1. Direct Surah:Ayah lookup if the question explicitly references a verse like 2:255 or ১৭:৭৮
+    const bnToEn = (s: string) => s.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)));
+    const ayahMatch = bnToEn(question).match(/\b(\d{1,3})\s*:\s*(\d{1,3})\b/);
+    if (ayahMatch) {
+      const surah = Number(ayahMatch[1]);
+      const ayah = Number(ayahMatch[2]);
+      if (surah >= 1 && surah <= 114 && ayah >= 1 && ayah <= 286) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 3000);
+        try {
+          const qRes = await fetch(
+            `https://api.alquran.cloud/v1/ayah/${surah}:${ayah}/bn.bengali`,
+            { signal: ctrl.signal }
+          );
+          if (qRes.ok) {
+            const qJson: any = await qRes.json();
+            const ayahText = String(qJson?.data?.text || '').trim();
+            const surahName = String(qJson?.data?.surah?.englishName || `Surah ${surah}`);
+            if (ayahText.length > 8) {
+              const refStr = `সূরা ${surahName} (${surah}:${ayah})`;
+              const qUrl = `https://quran.com/${surah}/${ayah}`;
+              summaryParts.push(`${refStr}-এ আল্লাহ তাআলা বলেন: “${ayahText}”`);
+              webSources.push({
+                title: `${refStr} — Quran.com`,
+                url: qUrl,
+                domain: 'quran.com',
+                snippet: ayahText.slice(0, 220),
+              });
+              citedSources.push({
+                sourceType: 'quran',
+                title: refStr,
+                reference: `${surah}:${ayah}`,
+                detail: ayahText.slice(0, 320),
+                originLabel: 'পবিত্র কুরআন (সরাসরি আয়াত)',
+              });
+            }
+          }
+        } catch {
+          // ignore alquran timeout
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    }
+
+    // 2. Bengali Wikipedia API (keyless, fast Islamic encyclopedia fallback)
+    if (summaryParts.length === 0) {
+      const cleanQ = normalizeQuestionText(question)
+        .replace(/\b(কী|কি|কেন|কখন|কত|কয়|কিভাবে|কীভাবে|কোন|কারা|কার|কাকে|হয়|হবে|বলুন|জানান|দিন)\b/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const hasIslamKeyword = ISLAMIC_CONTENT_VERIFY_RE.test(cleanQ);
+      const searchStr = hasIslamKeyword
+        ? cleanQ
+        : `${cleanQ} ${keywords.slice(0, 2).join(' ')} ইসলাম`.trim();
+
+      if (searchStr.length >= 3) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 3200);
+        try {
+          const searchUrl = `https://bn.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+            searchStr
+          )}&format=json&utf8=1&srlimit=3`;
+          const sRes = await fetch(searchUrl, {
+            signal: ctrl.signal,
+            headers: { 'User-Agent': 'KotbariDawahPortal/1.0' },
+          });
+          if (sRes.ok) {
+            const sJson: any = await sRes.json();
+            const hits: any[] = Array.isArray(sJson?.query?.search) ? sJson.query.search : [];
+            const matchingHit = hits.find((h) => {
+              const titleAndSnip = `${h?.title || ''} ${String(h?.snippet || '').replace(/<[^>]+>/g, '')}`;
+              return ISLAMIC_CONTENT_VERIFY_RE.test(titleAndSnip);
+            });
+            if (matchingHit?.title) {
+              const extUrl = `https://bn.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&titles=${encodeURIComponent(
+                matchingHit.title
+              )}&format=json&utf8=1`;
+              const eRes = await fetch(extUrl, {
+                signal: ctrl.signal,
+                headers: { 'User-Agent': 'KotbariDawahPortal/1.0' },
+              });
+              if (eRes.ok) {
+                const eJson: any = await eRes.json();
+                const pages = eJson?.query?.pages || {};
+                const pageObj: any = Object.values(pages)[0];
+                const extract = String(pageObj?.extract || '').replace(/\s+/g, ' ').trim();
+                if (extract.length >= 45 && ISLAMIC_CONTENT_VERIFY_RE.test(extract)) {
+                  const wikiUrl = `https://bn.wikipedia.org/wiki/${encodeURIComponent(
+                    String(matchingHit.title).replace(/\s+/g, '_')
+                  )}`;
+                  const trimmedExtract = extract.slice(0, 620);
+                  summaryParts.push(trimmedExtract);
+                  webSources.push({
+                    title: `${matchingHit.title} — বাংলা উইকিপিডিয়া`,
+                    url: wikiUrl,
+                    domain: 'bn.wikipedia.org',
+                    snippet: trimmedExtract.slice(0, 220),
+                  });
+                  citedSources.push({
+                    sourceType: 'web',
+                    title: String(matchingHit.title),
+                    reference: 'বাংলা উইকিপিডিয়া (ইসলামি নিবন্ধ)',
+                    detail: trimmedExtract.slice(0, 300),
+                    originLabel: 'পাবলিক ইসলামি তথ্যকোষ',
+                  });
+                }
+              }
+            }
+          }
+        } catch {
+          // ignore wikipedia timeout
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    }
+  } catch {
+    // non-fatal
+  }
+
+  return {
+    summaryText: summaryParts.join('\n\n'),
+    webSources,
+    citedSources,
+  };
+}
+
 // ==========================================
 // 3. HYBRID RETRIEVAL & HYDRATION
 // ==========================================
@@ -694,18 +850,31 @@ export async function loadActivePassages(): Promise<DbPassageJoined[]> {
   }));
 }
 
-const GENERIC_QUERY_STOPWORDS = new Set([
-  'নামাজ', 'সালাত', 'সলাত', 'salah', 'ইসলাম', 'ইসলামে', 'ইসলামি', 'ইসলামী', 'দ্বীন', 'দ্বীনি', 'দীন',
-  'আল্লাহ', 'আল্লাহকে', 'নবী', 'রাসুল', 'শরীয়ত', 'শরয়ী', 'মাযহাব', 'হানাফি', 'শাফেয়ি', 'মালেকি', 'হাম্বলি',
-  'মুসলিম', 'মুসলমান', 'মানুষ', 'মহিলা', 'নারী', 'পুরুষ', 'আমি', 'আমার', 'আমাদের', 'তুমি', 'তোমার',
+// Pure interrogatives, pronouns, and generic helper words (never carry domain identity by themselves)
+const PURE_QUESTION_FILLERS = new Set([
+  'আমি', 'আমার', 'আমাদের', 'তুমি', 'তোমার', 'আপনি', 'আপনার', 'তিনি', 'তারা', 'তার', 'তাদের',
   'কী', 'কি', 'কেন', 'কখন', 'কত', 'কয়', 'কিভাবে', 'কীভাবে', 'কোন', 'কোনটা', 'কোথায়', 'কারা', 'কার', 'কাকে',
-  'হুকুম', 'বিধান', 'নিয়ম', 'পদ্ধতি', 'সময়', 'সংখ্যা', 'রাকাত', 'দুই', 'চার', 'তিন', 'এক',
-  'গুরুত্ব', 'ফজিলত', 'সওয়াব', 'উপায়', 'কারণ', 'শর্ত', 'কাজ', 'করা', 'করার', 'করব', 'করতে', 'করে', 'উচিত',
-  'পড়ার', 'পড়ব', 'পড়তে', 'পড়া', 'পড়ে', 'বানাতে', 'বানানো', 'পারা', 'পারব', 'পারবে', 'পারে', 'পারি',
-  'হয়', 'হবে', 'হয়ে', 'থাকলে', 'হলে', 'অবস্থায়', 'ফেললে', 'দিয়ে', 'নিয়ে', 'জন্য', 'থেকে', 'সাথে',
-  'সম্পর্কে', 'বিষয়ে', 'সঠিক', 'মূল', 'প্রধান', 'গুলো', 'গুলোর', 'এবং', 'অথবা', 'কিনা', 'নাকি', 'বলে',
-  'যায়', 'আছে', 'নেই', 'তার', 'এর', 'এই', 'ওই', 'সে', 'তারা', 'পাবো', 'পাই',
-  'ফরজ', 'সুন্নত', 'ওয়াজিব', 'নফল', 'জায়েজ', 'নাজায়েজ', 'হারাম', 'হালাল', 'ভালো', 'উত্তম', 'বড়', 'ছোট',
+  'কাজ', 'করা', 'করার', 'করব', 'করতে', 'করে', 'উচিত', 'বানাতে', 'বানানো', 'পারা', 'পারব', 'পারবে', 'পারে', 'পারি',
+  'পড়ার', 'পড়ব', 'পড়তে', 'পড়া', 'পড়ে', 'হয়', 'হবে', 'হয়ে', 'থাকলে', 'হলে', 'অবস্থায়', 'ফেললে',
+  'দিয়ে', 'নিয়ে', 'জন্য', 'থেকে', 'সাথে', 'সম্পর্কে', 'বিষয়ে', 'সঠিক', 'মূল', 'প্রধান',
+  'গুলো', 'গুলোর', 'এবং', 'অথবা', 'কিনা', 'নাকি', 'বলে', 'যায়', 'আছে', 'নেই',
+  'এর', 'এই', 'ওই', 'সে', 'পাবো', 'পাই', 'ভালো', 'উত্তম', 'বড়', 'ছোট',
+  'হুকুম', 'বিধান', 'নিয়ম', 'পদ্ধতি', 'সময়', 'সংখ্যা', 'গুরুত্ব', 'ফজিলত', 'সওয়াব', 'উপায়', 'কারণ', 'শর্ত',
+  'দুই', 'চার', 'তিন', 'এক',
+]);
+
+// Broad foundational Islamic subjects (filtered when a narrower topic exists, used when the query is purely foundational)
+const BROAD_DOMAIN_SUBJECTS = new Set([
+  'নামাজ', 'সালাত', 'সলাত', 'salah', 'রাকাত', 'ইসলাম', 'ইসলামে', 'ইসলামি', 'ইসলামী', 'দ্বীন', 'দ্বীনি', 'দীন',
+  'আল্লাহ', 'আল্লাহকে', 'নবী', 'রাসুল', 'শরীয়ত', 'শরয়ী', 'মাযহাব', 'হানাফি', 'শাফেয়ি', 'মালেকি', 'হাম্বলি',
+  'মুসলিম', 'মুসলমান', 'মানুষ', 'মহিলা', 'নারী', 'পুরুষ', 'ইমান', 'ঈমান', 'কুরআন', 'কোরআন', 'হাদিস',
+  'রোজা', 'সিয়াম', 'যাকাত', 'হজ', 'ওযু', 'দাওয়াহ', 'দাওয়াত', 'দোয়া', 'দুআ', 'তওবা',
+  'ফরজ', 'সুন্নত', 'ওয়াজিব', 'নফল', 'জায়েজ', 'নাজায়েজ', 'হারাম', 'হালাল',
+]);
+
+const GENERIC_QUERY_STOPWORDS = new Set([
+  ...PURE_QUESTION_FILLERS,
+  ...BROAD_DOMAIN_SUBJECTS,
 ]);
 
 export function scorePassagesHybrid(
@@ -718,13 +887,24 @@ export function scorePassagesHybrid(
   const qNorm = normalizeQuestionText(question);
   const qTokens = qNorm.split(' ').filter((w) => w.length >= 2);
   const stemmedSpecificSet = new Set<string>();
+  const broadSubjectSet = new Set<string>();
+
   for (const w of qTokens) {
     const stem = stemBengaliToken(w);
     if (!GENERIC_QUERY_STOPWORDS.has(w) && !GENERIC_QUERY_STOPWORDS.has(stem) && stem.length >= 3) {
       stemmedSpecificSet.add(stem);
+    } else if (BROAD_DOMAIN_SUBJECTS.has(w) || BROAD_DOMAIN_SUBJECTS.has(stem)) {
+      broadSubjectSet.add(w);
+      if (stem.length >= 2) broadSubjectSet.add(stem);
     }
   }
+
   const specificQueryTokens = Array.from(stemmedSpecificSet);
+  const broadQueryTokens = Array.from(broadSubjectSet);
+  const qBigrams: string[] = [];
+  for (let i = 0; i < qTokens.length - 1; i++) {
+    qBigrams.push(`${qTokens[i]} ${qTokens[i + 1]}`);
+  }
   const searchTerms = Array.from(new Set([...qTokens, ...keywords.map((k) => normalizeQuestionText(k))]));
 
   const scored = passages.map((p) => {
@@ -737,30 +917,69 @@ export function scorePassagesHybrid(
     let kwSpecificHits = 0;
     let specificHits = 0;
 
-    for (const st of specificQueryTokens) {
-      if (kwText.includes(st)) {
-        matchPoints += 4.8;
-        kwSpecificHits++;
-        specificHits++;
-      } else if (haystack.includes(st)) {
-        matchPoints += 2.8;
-        specificHits++;
+    if (specificQueryTokens.length > 0) {
+      // Narrow / multi-subject matching (strict gates prevent single-word hijacking)
+      for (const st of specificQueryTokens) {
+        if (kwText.includes(st)) {
+          matchPoints += 4.8;
+          kwSpecificHits++;
+          specificHits++;
+        } else if (haystack.includes(st)) {
+          matchPoints += 2.8;
+          specificHits++;
+        }
       }
-    }
 
-    // Gate 1: Require at least one specific distinguishing subject match
-    if (specificQueryTokens.length === 0 || specificHits === 0) {
-      return { ...p, score: 0 };
-    }
-
-    // Gate 2: For multi-subject queries (e.g. ফজর + সুন্নত), prevent single accidental token overlap from hijacking unrelated rulings
-    if (specificQueryTokens.length >= 2) {
-      const minRequired = specificQueryTokens.length === 2 ? (kwSpecificHits >= 1 ? 1 : 2) : Math.ceil(specificQueryTokens.length * 0.5);
-      if (specificHits < minRequired) {
+      if (specificHits === 0) {
         return { ...p, score: 0 };
       }
-    } else if (kwSpecificHits === 0 && matchPoints < 2.8) {
-      return { ...p, score: 0 };
+
+      if (specificQueryTokens.length >= 2) {
+        const minRequired =
+          specificQueryTokens.length === 2
+            ? kwSpecificHits >= 1
+              ? 1
+              : 2
+            : Math.ceil(specificQueryTokens.length * 0.5);
+        if (specificHits < minRequired) {
+          return { ...p, score: 0 };
+        }
+      } else if (kwSpecificHits === 0 && matchPoints < 2.8) {
+        return { ...p, score: 0 };
+      }
+    } else {
+      // Foundational / broad-subject query (e.g. "নামাজ কত রাকাত", "নামাজ কেন পড়তে হবে", "নামাজ কারা পড়ে")
+      if (broadQueryTokens.length === 0) {
+        return { ...p, score: 0 };
+      }
+
+      let broadKwHits = 0;
+      let bigramKwHits = 0;
+      let bigramBodyHits = 0;
+
+      for (const bt of broadQueryTokens) {
+        if (kwText.includes(bt)) {
+          matchPoints += 2.6;
+          broadKwHits++;
+        } else if (haystack.includes(bt)) {
+          matchPoints += 1.1;
+        }
+      }
+
+      for (const bg of qBigrams) {
+        if (kwText.includes(bg)) {
+          matchPoints += 4.4;
+          bigramKwHits++;
+        } else if (haystack.includes(bg)) {
+          matchPoints += 2.0;
+          bigramBodyHits++;
+        }
+      }
+
+      // Require clear relevance to the broad question (either keyword bigram match or strong keyword coverage)
+      if (broadKwHits === 0 || (bigramKwHits === 0 && bigramBodyHits === 0 && broadKwHits < 2)) {
+        return { ...p, score: 0 };
+      }
     }
 
     let extraBonus = 0;
@@ -770,16 +989,16 @@ export function scorePassagesHybrid(
       if (stemmedSpecificSet.has(stem) || stemmedSpecificSet.has(term)) continue;
       const isGeneric = GENERIC_QUERY_STOPWORDS.has(term) || GENERIC_QUERY_STOPWORDS.has(stem);
       if (isGeneric) {
-        if (kwText.includes(term)) extraBonus += 0.25;
-        else if (haystack.includes(term)) extraBonus += 0.1;
+        if (kwText.includes(term)) extraBonus += 0.35;
+        else if (haystack.includes(term)) extraBonus += 0.12;
       } else {
         if (kwText.includes(term)) extraBonus += 1.4;
         else if (haystack.includes(term)) extraBonus += 0.7;
       }
     }
-    matchPoints += Math.min(3.0, extraBonus);
+    matchPoints += Math.min(3.5, extraBonus);
 
-    if (matchPoints < 3.6) {
+    if (matchPoints < 4.0) {
       return { ...p, score: 0 };
     }
 
@@ -804,7 +1023,7 @@ export function scorePassagesHybrid(
   });
 
   return scored
-    .filter((p) => p.score >= 4.5)
+    .filter((p) => p.score >= 4.8)
     .sort((a, b) => b.score - a.score);
 }
 
@@ -826,29 +1045,48 @@ export async function findMatchingVerifiedAnswer(
       .map((w) => stemBengaliToken(w))
       .filter((w) => w.length >= 2 && !GENERIC_QUERY_STOPWORDS.has(w))
   );
+  const qAllTokens = new Set(qNorm.split(' ').filter((w) => w.length >= 2));
+
   let bestMatch: typeof candidates[number] | null = null;
   let bestScore = 0;
 
   for (const row of candidates) {
     if (row.madhhab !== madhhab && row.madhhab !== 'all' && madhhab !== 'all') continue;
-    if (normalizeQuestionText(row.questionNorm) === qNorm) {
+    const rowNorm = normalizeQuestionText(row.questionNorm || row.questionDisplay);
+    if (rowNorm === qNorm) {
       return row;
     }
+
     const rSpecific = new Set(
-      normalizeQuestionText(row.questionNorm)
+      rowNorm
         .split(' ')
         .map((w) => stemBengaliToken(w))
         .filter((w) => w.length >= 2 && !GENERIC_QUERY_STOPWORDS.has(w))
     );
-    if (rSpecific.size === 0 || qSpecific.size === 0) continue;
-    let common = 0;
-    for (const t of qSpecific) {
-      if (rSpecific.has(t)) common++;
-    }
-    const jaccard = common / Math.max(qSpecific.size, rSpecific.size);
-    if (jaccard >= 0.78 && jaccard > bestScore) {
-      bestScore = jaccard;
-      bestMatch = row;
+
+    if (qSpecific.size > 0 && rSpecific.size > 0) {
+      let common = 0;
+      for (const t of qSpecific) {
+        if (rSpecific.has(t)) common++;
+      }
+      const jaccard = common / Math.max(qSpecific.size, rSpecific.size);
+      if (jaccard >= 0.78 && jaccard > bestScore) {
+        bestScore = jaccard;
+        bestMatch = row;
+      }
+    } else if (qSpecific.size === 0 && rSpecific.size === 0 && qAllTokens.size >= 2) {
+      // Broad foundational FAQ comparison using full normalized tokens
+      const rAllTokens = new Set(rowNorm.split(' ').filter((w) => w.length >= 2));
+      if (rAllTokens.size === 0) continue;
+      let common = 0;
+      for (const t of qAllTokens) {
+        if (rAllTokens.has(t)) common++;
+      }
+      const jaccard = common / Math.max(qAllTokens.size, rAllTokens.size);
+      if (jaccard >= 0.67 && jaccard > bestScore) {
+        bestScore = jaccard;
+        bestMatch = row;
+      }
     }
   }
 
@@ -1091,18 +1329,46 @@ export function verifyAndHydrateAnswer(params: {
 function buildDeterministicFallbackSynthesis(
   topPassages: DbPassageJoined[],
   madhhab: IslamicMadhhab,
-  sensitivePersonal: boolean
+  sensitivePersonal: boolean,
+  publicFallback?: {
+    summaryText: string;
+    webSources: QaWebSourceItem[];
+    citedSources: Array<{
+      sourceType: 'quran' | 'hadith' | 'fiqh' | 'tafsir' | 'seerah' | 'dawah' | 'web' | 'kb';
+      title: string;
+      reference: string;
+      detail: string;
+      originLabel: string;
+    }>;
+  },
+  aiConfigured = true
 ) {
-  // Cite local DB passages when they match well (>= 7.2)
-  const strongPassages = topPassages.filter((p) => p.score >= 7.2);
+  const strongPassages = topPassages.filter((p) => p.score >= 6.8);
   if (strongPassages.length === 0) {
+    if (publicFallback && publicFallback.summaryText.length >= 30) {
+      return {
+        shortAnswer: enforceWordCap(publicFallback.summaryText, 190),
+        detailedAnswer: null,
+        evidence: [],
+        citedSources: publicFallback.citedSources,
+        scholarsViews: [],
+        cautions: [
+          'এই উত্তরটি অনুমোদিত পাবলিক ইসলামি তথ্যসূত্র থেকে সংকলিত। ব্যক্তিগত ও সূক্ষ্ম মাসআলায় নির্ভরযোগ্য আলেমের পরামর্শ নিন।',
+        ],
+        needsScholar: sensitivePersonal,
+      };
+    }
+
     return {
       shortAnswer: QA_INSUFFICIENT_BN,
       detailedAnswer: null,
       evidence: [],
+      citedSources: [],
       scholarsViews: [],
       cautions: [
-        'এই মুহূর্তে বিস্তারিত বিশ্লেষণের জন্য AI সেবা উপলব্ধ নয় এবং স্থানীয় ভান্ডারে এ বিষয়ের সরাসরি নির্দিষ্ট দলিল মেলেনি। অনুগ্রহ করে একটু পর আবার চেষ্টা করুন বা আলেমকে জিজ্ঞেস করুন।',
+        aiConfigured
+          ? 'এই মুহূর্তে AI সেবা সাময়িকভাবে ব্যস্ত রয়েছে এবং স্থানীয় ভান্ডারে এ বিষয়ের সরাসরি নির্দিষ্ট দলিল মেলেনি। একটু পর আবার চেষ্টা করুন বা "আলেমকে জিজ্ঞেস করুন" ট্যাবে প্রশ্ন পাঠান।'
+          : 'এই প্রিভিউ সার্ভারে GEMINI_API_KEY সেট করা নেই বলে পূর্ণ AI বিশ্লেষণ চালু নেই এবং স্থানীয় জ্ঞানভান্ডারে সরাসরি নির্দিষ্ট প্যাসেজ মেলেনি। বিস্তারিত উত্তরের জন্য প্রশাসককে প্রিভিউ সেটিংস যাচাই করতে বলুন অথবা "আলেমকে জিজ্ঞেস করুন" ট্যাবে প্রশ্নটি পাঠান।',
       ],
       needsScholar: true,
     };
@@ -1118,7 +1384,7 @@ function buildDeterministicFallbackSynthesis(
     secondary ? `আরও দেখুন: ${secondary.banglaText}` : '',
   ].filter(Boolean);
 
-  const shortAnswer = enforceWordCap(shortParts.join(' '), 180);
+  const shortAnswer = enforceWordCap(shortParts.join(' '), 195);
   const detailedAnswer =
     strongPassages.length > 2
       ? strongPassages
@@ -1134,6 +1400,7 @@ function buildDeterministicFallbackSynthesis(
       passageId: p.id,
       note: p.sourceMadhhab === 'hanafi' ? 'হানাফি ফিকহ সূত্র' : 'যাচাইকৃত দলিল',
     })),
+    citedSources: [],
     scholarsViews: [
       {
         madhhab: MADHHAB_LABELS_BN[madhhab],
@@ -1143,7 +1410,7 @@ function buildDeterministicFallbackSynthesis(
     ],
     cautions: sensitivePersonal
       ? ['ব্যক্তিগত পরিস্থিতি যাচাই করে মুফতি সাহেব চূড়ান্ত ফতোয়া দেবেন।']
-      : ['শরয়ী বিধান ব্যক্তিগত ও অবস্থার প্রেক্ষিতে পরিবর্তিত হতে পারে; সন্দেহ হলে আলেমকে জিজ্ঞেস করুন।'],
+      : ['পোর্টালের যাচাইকৃত জ্ঞানভান্ডার থেকে সরাসরি উত্তর ও দলিল দেওয়া হয়েছে; সূক্ষ্ম ব্যক্তিগত অবস্থায় আলেমকে জিজ্ঞেস করুন।'],
     needsScholar: sensitivePersonal,
   };
 }
@@ -1319,15 +1586,19 @@ export async function askIslamicQuestion(params: {
   const prevUserMsgs = threadHistory.filter((m) => m.role === 'user').map((m) => m.content);
   const lastUserTopic = prevUserMsgs[prevUserMsgs.length - 1] || '';
 
-  // Only treat as contextual follow-up if the user explicitly refers back (anaphora) or has no standalone subject
-  const hasExplicitAnaphora =
-    /^(?:এটা|সেটা|এটি|তাহলে|এর|তার|ওই|উক্ত|সেক্ষেত্রে|বিস্তারিত|আরেকটু|অন্য\s*মাযহাব|হানাফি\s*মতে|শাফেয়ি\s*মতে|মালেকি\s*মতে|হাম্বলি\s*মতে|কোনটা|কত\s*দিন|কয়\s*দিন|কয়\s*রাকাত|কত\s*রাকাত|তখন|সেখানে)/i.test(
+  // Only treat as contextual follow-up if the user explicitly uses anaphora/pronouns pointing to the previous turn
+  const startsWithStandaloneSubject =
+    /^(?:নামাজ|সালাত|সলাত|রোজা|সিয়াম|যাকাত|জাকাত|হজ|ওযু|ওজু|অযু|কুরআন|কোরআন|হাদিস|ইসলাম|মুসলিম|ইমান|ঈমান|আল্লাহ|দাওয়াহ|দাওয়াত|দোয়া|তওবা|তাহাজ্জুদ|ফজর|যোহর|আসর|মাগরিব|ইশা|জুমা|জুমুআ)\s+/i.test(
       maskedQuestion
-    ) || /\b(সেক্ষেত্রে|উক্ত\s*বিষয়ে|আগের\s*প্রশ্ন|তাহলে\s*কি)\b/i.test(maskedQuestion);
-  const currentSpecificStems = normalizeQuestionText(maskedQuestion)
-    .split(' ')
-    .map((w) => stemBengaliToken(w))
-    .filter((w) => w.length >= 3 && !GENERIC_QUERY_STOPWORDS.has(w));
+    ) && normalizeQuestionText(maskedQuestion).split(' ').length >= 3;
+
+  const hasExplicitAnaphora =
+    !startsWithStandaloneSubject &&
+    (/^(?:এটা|সেটা|এটি|তাহলে|এর|তার|ওই|উক্ত|সেক্ষেত্রে|বিস্তারিত|আরেকটু|অন্য\s*মাযহাব|হানাফি\s*মতে|শাফেয়ি\s*মতে|মালেকি\s*মতে|হাম্বলি\s*মতে|কোনটা|কত\s*দিন|কয়\s*দিন|কয়\s*রাকাত|কত\s*রাকাত|তখন|সেখানে)/i.test(
+      maskedQuestion
+    ) ||
+      /\b(সেক্ষেত্রে|উক্ত\s*বিষয়ে|আগের\s*প্রশ্ন|তাহলে\s*কি)\b/i.test(maskedQuestion));
+
   const prevTopicDetected = lastUserTopic ? expandDeterministicKeywords(lastUserTopic).topic : 'general';
   const sameTopicOrNoNewTopic =
     guard.topic === 'general' || prevTopicDetected === 'general' || guard.topic === prevTopicDetected;
@@ -1335,7 +1606,7 @@ export async function askIslamicQuestion(params: {
     threadHistory.length > 0 &&
     Boolean(lastUserTopic) &&
     sameTopicOrNoNewTopic &&
-    (hasExplicitAnaphora || currentSpecificStems.length === 0);
+    hasExplicitAnaphora;
 
   // Check verified_answers FAQ first (Highest Authority!)
   const verifiedFaq = isAnaphoricFollowUp ? null : await findMatchingVerifiedAnswer(maskedQuestion, madhhab);
@@ -1576,12 +1847,31 @@ Strict Rules:
   }
 
   let usedDeterministicFallback = false;
+  let usedPublicFallback = false;
+  const aiConfigured = Boolean(resolveGeminiApiKey());
   if (!rawSynthesis) {
     usedDeterministicFallback = true;
+    const hasStrongLocal = scoredPassages.some((p) => p.score >= 6.8);
+    let publicFallback: Awaited<ReturnType<typeof tryPublicIslamicWebFallback>> | undefined;
+    if (!hasStrongLocal) {
+      publicFallback = await tryPublicIslamicWebFallback(retrievalQuestion, retrievalGuard.keywords);
+      if (publicFallback.webSources.length > 0) {
+        usedPublicFallback = true;
+        const seen = new Set(webSources.map((w) => w.url));
+        for (const ws of publicFallback.webSources) {
+          if (!seen.has(ws.url)) {
+            webSources.push(ws);
+            seen.add(ws.url);
+          }
+        }
+      }
+    }
     rawSynthesis = buildDeterministicFallbackSynthesis(
       scoredPassages,
       madhhab,
-      guard.sensitivePersonal
+      guard.sensitivePersonal,
+      publicFallback,
+      aiConfigured
     );
   }
 
@@ -1626,7 +1916,7 @@ Strict Rules:
     passageMap,
     webSources,
     sensitivePersonal: guard.sensitivePersonal,
-    allowGeneralIslamicSynthesis: !usedDeterministicFallback,
+    allowGeneralIslamicSynthesis: !usedDeterministicFallback || usedPublicFallback,
     modelUsed,
     latencyMs: Date.now() - startedAt,
   });

@@ -147,6 +147,7 @@ export default function IslamicQa() {
     deepLimit: number;
   } | null>(null);
   const [kbMetrics, setKbMetrics] = useState<QaUsageMetrics | null>(null);
+  const [aiConfigured, setAiConfigured] = useState<boolean>(true);
   const [kbDomains, setKbDomains] = useState<TrustedDomainRecord[]>([]);
   const [myFeedback, setMyFeedback] = useState<QaFeedbackQueueItem[]>([]);
 
@@ -282,6 +283,7 @@ export default function IslamicQa() {
       const res = await apiFetch('/api/qa/overview');
       if (res.ok) {
         const data = await res.json();
+        if (typeof data.aiConfigured === 'boolean') setAiConfigured(data.aiConfigured);
         if (data.quota) setOverviewQuota(data.quota);
         if (data.metrics) setKbMetrics(data.metrics);
         if (Array.isArray(data.domains)) setKbDomains(data.domains);
@@ -1159,6 +1161,17 @@ export default function IslamicQa() {
                 </div>
               </CardContent>
             </Card>
+
+            {/* Local-KB Diagnostic Notice when GEMINI_API_KEY is absent in deployed preview */}
+            {!aiConfigured && (
+              <div className="px-3.5 py-2.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-text/90 flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-semibold text-amber-300">স্থানীয় জ্ঞানভান্ডার ও FAQ মোড চালু: </span>
+                  এই প্রিভিউ লিংকে পূর্ণ AI কী সংযুক্ত না থাকায় প্রশ্নোত্তর পোর্টালের যাচাইকৃত কুরআন-হাদিস ভান্ডার, FAQ ও পাবলিক সূত্র থেকে দেওয়া হচ্ছে। সরাসরি আলেমের মতামত পেতে “আলেমকে জিজ্ঞেস” ট্যাব ব্যবহার করুন।
+                </div>
+              </div>
+            )}
 
             {/* Messages Feed */}
             <div className="space-y-4">

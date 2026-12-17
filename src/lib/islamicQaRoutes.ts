@@ -27,7 +27,7 @@ import {
   splitDocumentIntoPassages,
   startDeepResearchJob,
 } from './islamicQa';
-import { getAiClient, getModelChain } from './models';
+import { getAiClient, getModelChain, resolveGeminiApiKey } from './models';
 import { getDhakaDateStr } from './dhakaTime';
 import type { IslamicMadhhab } from '../types';
 
@@ -466,6 +466,7 @@ islamicQaRouter.get('/qa/overview', async (req, res) => {
       b?.islamicQaSearchMonth === currentMonth ? (b?.islamicQaSearchMonthlyCount ?? 0) : 0;
 
     res.json({
+      aiConfigured: Boolean(resolveGeminiApiKey()),
       quota: {
         quickRemaining: quickQuota.remaining,
         quickLimit: quickQuota.limit,
